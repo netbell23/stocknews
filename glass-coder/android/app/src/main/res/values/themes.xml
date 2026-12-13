@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0B0D12</color>
+    <color name="panel">#141821</color>
+    <color name="panel2">#1B2130</color>
+    <color name="line">#262D3C</color>
+    <color name="fg">#E8ECF4</color>
+    <color name="dim">#8A94A8</color>
+    <color name="accent">#5B8CFF</color>
+    <color name="ok">#3ECF8E</color>
+    <color name="bad">#FF6B6B</color>
+    <color name="rec">#D93A3A</color>
+    <color name="speak_bg">#10261F</color>
+    <color name="user_bg">#203055</color>
+
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/fg</item>
+        <item name="android:textColorSecondary">@color/dim</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@color/panel</item>
+        <item name="android:navigationBarColor">@color/panel</item>
+    </style>
+</resources>

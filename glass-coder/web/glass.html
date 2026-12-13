@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1">
+<title>Glass Coder HUD</title>
+<style>
+/* 레이반 디스플레이는 additive — 검정은 투명이다.
+   그래서 배경은 순수 #000 으로 두고, 면을 칠하지 않고 밝은 글자만 쓴다. */
+:root {
+  --fg: #ffffff;
+  --dim: #8fa3c8;
+  --ok: #46e39b;
+  --busy: #7fb0ff;
+  --bad: #ff8585;
+  --warn: #ffd166;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body {
+  width: 600px; height: 600px;
+  background: #000; color: var(--fg);
+  font: 400 24px/1.35 "Noto Sans KR", system-ui, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+body { display: flex; flex-direction: column; padding: 18px 22px; }
+
+/* 상태줄 */
+.top { display: flex; align-items: center; gap: 12px; font-size: 22px; flex: 0 0 auto; }
+.led { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); flex: 0 0 auto; }
+.led.live { background: var(--ok); }
+.led.busy { background: var(--busy); animation: blink 1s infinite; }
+.led.dead { background: var(--bad); }
+@keyframes blink { 50% { opacity: .25; } }
+#st { color: var(--fg); font-weight: 600; }
+.spacer { flex: 1 1 auto; }
+#proj { color: var(--dim); font-size: 20px; }
+#q { color: var(--warn); font-size: 20px; }
+
+/* 본문 영역 */
+.mid { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+
+#say {
+  font-size: 38px; line-height: 1.3; font-weight: 600;
+  max-height: 340px; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7;
+}
+#say.small { font-size: 30px; -webkit-line-clamp: 9; }
+
+#body {
+  display: none; font-size: 22px; line-height: 1.45; color: #dce6f8;
+  overflow-y: auto; max-height: 420px; white-space: pre-wrap;
+  scrollbar-width: none;
+}
+#body::-webkit-scrollbar { display: none; }
+body.showbody #say { display: none; }
+body.showbody #body { display: block; }
+body.showbody .mid { justify-content: flex-start; }
+
+#tool {
+  flex: 0 0 auto; margin-top: 14px; font-size: 20px; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: ui-monospace, Consolas, monospace;
+}
+#tool b { color: #b9ccf0; font-weight: 600; }
+
+/* D-pad 행 — 레이반 웹앱 런타임은 .focusable 사이를 화살표로 이동하고 Enter 로 누른다. */
+.pad { flex: 0 0 auto; display: flex; gap: 14px; margin-top: 16px; }
+.focusable {
+  flex: 1 1 0; background: transparent; color: var(--dim);
+  border: 2px solid #2d3d5c; border-radius: 12px;
+  font: 600 22px/1 "Noto Sans KR", system-ui, sans-serif;
+  padding: 14px 0; text-align: center;
+}
+.focusable:focus {
+  outline: none; color: #fff; border-color: var(--ok);
+  box-shadow: inset 0 0 0 2px var(--ok);
+}
+#bMic:focus { border-color: var(--busy); box-shadow: inset 0 0 0 2px var(--busy); }
+#bStop:focus { border-color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <span id="led" class="led"></span>
+  <span id="st">연결 중</span>
+  <span class="spacer"></span>
+  <span id="proj"></span>
+  <span id="q"></span>
+</div>
+
+<div class="mid">
+  <div id="say">대기 중. 말하기를 누르세요.</div>
+  <div id="body"></div>
+</div>
+
+<div id="tool"></div>
+
+<div class="pad">
+  <button id="bStop" class="focusable" tabindex="0">◀ 중단</button>
+  <button id="bMic" class="focusable" tabindex="0">● 말하기</button>
+  <button id="bBody" class="focusable" tabindex="0">본문 ▶</button>
+</div>
+
+<script src="glass.js"></script>
+</body>
+</html>

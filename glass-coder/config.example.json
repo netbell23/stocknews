@@ -1,0 +1,17 @@
+{
+  "token": "여기에-랜덤-문자열-아무거나",
+  "host": "0.0.0.0",
+  "port": 8801,
+  "tls_port": 8802,
+  "claude_bin": "claude",
+  "model": "sonnet",
+  "permission_mode": "acceptEdits",
+  "disallowed_tools": [],
+  "stream_partial": true,
+  "default_project": "stocknews",
+  "projects": {
+    "stocknews": "D:/git/stocknews",
+    "portal": "D:/git/stocknews/app-portal",
+    "hasukgo": "D:/git/stocknews/hasukgo"
+  }
+}
