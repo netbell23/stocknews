@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1a2b">
+<title>설원의 광전사</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0d1a2b;
+    font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; color: #e8e4d8;
+    touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; }
+  #game { position: absolute; inset: 0; touch-action: none; }
+  #game canvas { display: block; }
+  /* 시네마틱 비네트 + 색보정 (체감 품질) */
+  #vignette { position: absolute; inset: 0; pointer-events: none; z-index: 4;
+    background:
+      radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 50%, rgba(10,16,30,0.5) 100%),
+      linear-gradient(180deg, rgba(150,190,240,0.06), rgba(20,30,50,0.10)); }
+
+  /* ---- 타이틀 ---- */
+  #title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 22px; background: radial-gradient(ellipse at center, rgba(13,26,43,.55), rgba(5,10,18,.92));
+    z-index: 10; text-align: center; }
+  #title h1 { font-size: clamp(38px, 5vw, 84px); letter-spacing: 4px;
+    background: linear-gradient(180deg, #ffe9a0, #ffb020 55%, #a05a00);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 0 40px rgba(255,176,32,.25); }
+  #title h2 { font-size: clamp(15px, 1.4vw, 24px); color: #aab4c0; font-weight: 400; }
+  .btnRow { display: flex; gap: 12px; }
+  .btnRow button, #startBtn, #restartBtn {
+    font-size: clamp(15px, 1.2vw, 22px); padding: 12px 30px; cursor: pointer;
+    background: #1c2a3d; color: #e8e4d8; border: 2px solid #3a4f6a; border-radius: 10px;
+    transition: all .15s; font-family: inherit; }
+  .btnRow button:hover { border-color: #ffb020; }
+  .btnRow button.sel { background: #5a3c10; border-color: #ffb020; color: #ffd24a; }
+  #startBtn, #restartBtn { background: linear-gradient(180deg, #8a5a10, #5a3500);
+    border: 2px solid #ffb020; color: #ffe9a0; font-weight: 700; padding: 16px 64px; border-radius: 14px; }
+  #startBtn:hover, #restartBtn:hover { filter: brightness(1.25); }
+  .help { font-size: clamp(12px, 1vw, 17px); color: #8a96a5; line-height: 1.8; }
+  .rates { font-size: clamp(11px, .9vw, 15px); color: #6f7d8d; }
+  .rates b { color: #ffd24a; }
+
+  /* ---- HUD ---- */
+  #hud { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  #topBar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #waveLabel { font-size: clamp(18px, 1.6vw, 30px); font-weight: 700; color: #ffd24a;
+    text-shadow: 0 2px 8px rgba(0,0,0,.7); }
+  #castleBar { width: clamp(220px, 22vw, 420px); height: 16px; background: #1a242f;
+    border: 2px solid #3a4f6a; border-radius: 9px; overflow: hidden; }
+  #castleFill { height: 100%; width: 100%; background: linear-gradient(90deg, #40d0ff, #2080d0);
+    transition: width .25s; }
+  #castleNum { font-size: 13px; color: #aab4c0; }
+  #phaseLabel { font-size: clamp(13px, 1.1vw, 19px); color: #c8d2dd; text-shadow: 0 1px 6px #000; }
+  #muteHint { position: absolute; top: 12px; right: 16px; font-size: 20px; opacity: .8; }
+  #keysHint { position: absolute; top: 12px; left: 16px; font-size: clamp(11px, .85vw, 14px);
+    color: #7d8b9b; line-height: 1.7; text-shadow: 0 1px 4px #000; }
+
+  .panel { position: absolute; bottom: 14px; display: flex; flex-direction: column; gap: 7px;
+    background: rgba(10, 18, 28, .72); border: 2px solid #2c3e54; border-radius: 14px;
+    padding: 12px 16px; pointer-events: auto; min-width: clamp(190px, 16vw, 300px); }
+  #p1panel { left: 16px; border-color: #8a5a20; }
+  #p2panel { right: 16px; }
+  .ptag { font-size: clamp(12px, 1vw, 16px); color: #aab4c0; font-weight: 700; }
+  .pts { font-size: clamp(20px, 1.9vw, 34px); font-weight: 800; color: #ffd24a; }
+  .pts::before { content: '🪙 '; font-size: .8em; }
+  .panel button { font-size: clamp(13px, 1.05vw, 18px); padding: 9px 12px; cursor: pointer;
+    background: linear-gradient(180deg, #2a4258, #1b2c3d); color: #e8e4d8;
+    border: 1px solid #4a6580; border-radius: 9px; font-family: inherit; font-weight: 600; }
+  .panel button:hover:not(:disabled) { border-color: #ffb020; color: #ffd24a; }
+  .panel button:disabled { opacity: .42; cursor: default; }
+  .legRow { display: flex; align-items: center; gap: 7px; font-size: clamp(11px, .85vw, 14px); color: #8a96a5; }
+  .pip { width: 14px; height: 14px; border-radius: 50%; background: #222e3c; border: 1px solid #4a5a6a; display: inline-block; }
+  .pip.on { background: radial-gradient(circle at 35% 35%, #ffe9a0, #ffb020); border-color: #ffd24a;
+    box-shadow: 0 0 8px #ffb020; }
+  .legRow.max .pip.on { animation: pipGlow .7s infinite alternate; }
+  @keyframes pipGlow { to { box-shadow: 0 0 16px #ffd24a; } }
+  .ebar { height: 11px; background: #1a242f; border: 1px solid #3a4f6a; border-radius: 6px; overflow: hidden; }
+  .efill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffd24a, #ff8c1a); transition: width .15s; }
+  .efill.ko { background: #5a646e; }
+  .tierBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tier { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 6px !important;
+    border-width: 2px !important; position: relative; overflow: hidden; line-height: 1.15; }
+  .tier b { font-size: clamp(12px, 1vw, 16px); }
+  .tier span { font-size: clamp(10px, .8vw, 13px); opacity: .85; }
+  .tier span::before { content: '🪙'; margin-right: 2px; }
+  .tier.t0 { border-color: #6a7480 !important; } .tier.t0 b { color: #cdd6df; }
+  .tier.t1 { border-color: #2f6f9a !important; } .tier.t1 b { color: #5ab6ff; }
+  .tier.t2 { border-color: #7a3aaa !important; } .tier.t2 b { color: #c07cff; }
+  .tier.t3 { border-color: #9a6a10 !important; } .tier.t3 b { color: #ffd24a; }
+  .tier:disabled { opacity: .4; }
+  /* 살 수 있으면 반짝반짝 */
+  .tier.afford { animation: tierGlow 1s ease-in-out infinite alternate; }
+  .tier.afford::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%);
+    background-size: 220% 100%; animation: tierShine 1.4s linear infinite; }
+  @keyframes tierGlow { from { box-shadow: 0 0 3px currentColor; } to { box-shadow: 0 0 14px 2px currentColor; } }
+  @keyframes tierShine { from { background-position: 130% 0; } to { background-position: -90% 0; } }
+  .mini { font-size: clamp(10px, .8vw, 13px); color: #6f7d8d; }
+
+  /* 세이프에어리어(노치) 대응 */
+  #p1panel { left: calc(16px + env(safe-area-inset-left)); }
+  #p2panel { right: calc(16px + env(safe-area-inset-right)); }
+  #topBar { top: calc(12px + env(safe-area-inset-top)); }
+  #keysHint, #muteHint { top: calc(12px + env(safe-area-inset-top)); }
+
+  /* 터치 단말: 버튼 키우고 조작 힌트 단순화 */
+  @media (pointer: coarse), (max-width: 900px) {
+    #keysHint { display: none; }
+    .panel { padding: 9px 11px; gap: 6px; min-width: 38vw; bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .panel button { padding: 11px 10px; }
+    .tier { padding: 10px 6px !important; }
+    .pts { font-size: 24px; }
+    #touchHint { display: block; }
+  }
+  #touchHint { display: none; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #9aa6b4; text-shadow: 0 1px 4px #000; pointer-events: none; z-index: 6;
+    background: rgba(8,14,24,.5); padding: 5px 12px; border-radius: 12px; white-space: nowrap; }
+
+  /* ---- 배너/결과 ---- */
+  #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%);
+    font-size: clamp(22px, 2.4vw, 44px); font-weight: 800; color: #ffd24a; opacity: 0;
+    text-shadow: 0 0 24px rgba(0,0,0,.9), 0 3px 10px #000; pointer-events: none; z-index: 8;
+    white-space: nowrap; }
+  #banner.show { animation: bannerAni 2.6s ease forwards; }
+  @keyframes bannerAni { 0% { opacity: 0; transform: translateX(-50%) scale(.6); }
+    12% { opacity: 1; transform: translateX(-50%) scale(1.08); }
+    20% { transform: translateX(-50%) scale(1); } 78% { opacity: 1; } 100% { opacity: 0; } }
+  #result, #pauseOverlay { position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px; background: rgba(5,10,18,.82); z-index: 12; }
+  #resultTitle { font-size: clamp(30px, 3.4vw, 60px); font-weight: 800; }
+  #resultDesc { font-size: clamp(14px, 1.2vw, 21px); color: #aab4c0; white-space: pre-line;
+    text-align: center; line-height: 1.9; }
+  #pauseOverlay div { font-size: clamp(26px, 2.6vw, 48px); font-weight: 800; color: #ffd24a; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="vignette"></div>
+
+<div id="hud">
+  <div id="keysHint">🖱 빈 곳 드래그: 우마왕 이동 · 골짜기 몹의 빨간 탄을 도끼로 살짝 스치면(그레이즈) 에너지+포인트! (정통으로 맞으면 에너지↓, 0=기절)<br>
+    유닛 드래그: 언덕에 자유 배치 · 같은 유닛 위에 놓으면 머지 · 🖲 스크롤: 줌인/아웃<br>
+    포인트가 모이면 등급 버튼이 반짝! · 우클릭: 최고 등급 소환 · F: 자동 머지 · N: 웨이브 · P: 일시정지 · M: 음소거</div>
+  <div id="topBar">
+    <div id="waveLabel">Wave 1 / 30</div>
+    <div id="castleBar"><div id="castleFill"></div></div>
+    <div id="castleNum"></div>
+    <div id="phaseLabel"></div>
+  </div>
+  <div id="muteHint">🔊</div>
+  <div id="touchHint">빈 곳 끌어 이동 · 탄을 도끼로 스쳐 포인트 · 유닛 끌어 배치 · 두 손가락 줌</div>
+  <div class="panel" id="p1panel">
+    <div class="ptag">P1 우마왕 (마우스)</div>
+    <div class="ebar"><div class="efill" id="p1hp"></div></div>
+    <div class="pts" id="p1pts">0</div>
+    <div class="tierBtns" id="p1tiers">
+      <button class="tier t0" data-p="0" data-t="0"><b>일반</b><span></span></button>
+      <button class="tier t1" data-p="0" data-t="1"><b>희귀</b><span></span></button>
+      <button class="tier t2" data-p="0" data-t="2"><b>영웅</b><span></span></button>
+      <button class="tier t3" data-p="0" data-t="3"><b>전설</b><span></span></button>
+    </div>
+    <button id="p1merge">자동 머지 [F]</button>
+    <div class="legRow">전설 <span id="p1leg"></span> ➜ 3개 무적</div>
+    <div class="mini">유닛을 드래그해 배치 · 같은 유닛끼리 겹치면 머지</div>
+  </div>
+  <div class="panel" id="p2panel">
+    <div class="ptag" id="p2tag">P2 (AI 파트너)</div>
+    <div class="ebar"><div class="efill" id="p2hp"></div></div>
+    <div class="pts" id="p2pts">0</div>
+    <div class="tierBtns" id="p2tiers">
+      <button class="tier t0" data-p="1" data-t="0"><b>일반</b><span></span></button>
+      <button class="tier t1" data-p="1" data-t="1"><b>희귀</b><span></span></button>
+      <button class="tier t2" data-p="1" data-t="2"><b>영웅</b><span></span></button>
+      <button class="tier t3" data-p="1" data-t="3"><b>전설</b><span></span></button>
+    </div>
+    <button id="p2merge">자동 머지 [Q]</button>
+    <div class="legRow">전설 <span id="p2leg"></span> ➜ 3개 무적</div>
+    <div class="mini">유닛을 드래그해 배치 · 같은 유닛끼리 겹치면 머지</div>
+  </div>
+</div>
+
+<div id="banner"></div>
+
+<div id="title">
+  <h1>설원의 광전사</h1>
+  <h2>— 탄막을 도끼로 스쳐라 · Berserker Bullet Defense —</h2>
+  <div class="btnRow" id="modeBtns">
+    <button data-m="solo" class="sel">1인 (AI 파트너)</button>
+    <button data-m="duo">2인 (한 PC)</button>
+  </div>
+  <div class="btnRow" id="diffBtns">
+    <button data-d="easy">Easy</button>
+    <button data-d="normal" class="sel">Normal</button>
+    <button data-d="hard">Hard</button>
+  </div>
+  <button id="startBtn">⚔ 게임 시작</button>
+  <div class="help">
+    골짜기 아래에서 몰려오는 몹들이 <b style="color:#ff5040">빨간 탄막</b>을 뿌린다. 버서커처럼 휘두르는 도끼로 탄을 <b>살짝 스치면(그레이즈)</b> 에너지와 포인트가 차오른다 — 탄을 없애지 말고 아슬아슬하게 비켜라!<br>
+    포인트가 쌓이면 <b style="color:#ffd24a">일반→희귀→영웅→전설</b> 등급 버튼이 반짝! 유닛을 소환해 언덕에 드래그로 배치하고 같은 유닛끼리 겹쳐 머지하라.<br>
+    탄에 정통으로 맞으면 <b style="color:#ff8c5a">에너지</b>가 줄고 0이 되면 잠시 기절! 전설 3개를 모으면 우마왕이 <b style="color:#ffd24a">무적</b>이 된다!
+  </div>
+  <div class="rates">등급 직접 소환 — 모은 포인트로 <b>일반·희귀·영웅·전설</b>을 골라 뽑는다 · 권장 플레이 30~60분 (16:9 / 1080p·1440p·4K)</div>
+</div>
+
+<div id="result">
+  <div id="resultTitle"></div>
+  <div id="resultDesc"></div>
+  <button id="restartBtn">다시 도전</button>
+</div>
+<div id="pauseOverlay"><div>⏸ 일시정지 — P로 재개</div></div>
+
+<script src="three.min.js"></script>
+<script src="lib/CopyShader.js"></script>
+<script src="lib/LuminosityHighPassShader.js"></script>
+<script src="lib/EffectComposer.js"></script>
+<script src="lib/RenderPass.js"></script>
+<script src="lib/ShaderPass.js"></script>
+<script src="lib/MaskPass.js"></script>
+<script src="lib/UnrealBloomPass.js"></script>
+<script src="js/config.js"></script>
+<script src="js/sfx.js"></script>
+<script src="js/world.js"></script>
+<script src="js/particles.js"></script>
+<script src="js/coins.js"></script>
+<script src="js/units.js"></script>
+<script src="js/enemies.js"></script>
+<script src="js/heroes.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

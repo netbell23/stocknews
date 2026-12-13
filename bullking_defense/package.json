@@ -1,0 +1,21 @@
+{
+  "name": "snow-berserker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "설원의 광전사 — 탄막 디펜스 (iOS/Android, Capacitor)",
+  "type": "module",
+  "scripts": {
+    "build": "node build-www.mjs",
+    "sync": "npm run build && npx cap sync",
+    "ios": "npm run sync && npx cap open ios",
+    "android": "npm run sync && npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}
