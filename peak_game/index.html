@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>PEAK — 협동 등반</title>
+<meta name="theme-color" content="#0a1830">
+<meta name="description" content="AI 또는 친구와 로프로 연결해 정상까지 오르는 3D 협동 등반 게임">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body {
+    width:100%; height:100%; overflow:hidden;
+    background:#0a1830; font-family:"Segoe UI","Malgun Gothic",sans-serif;
+    color:#eaf2ff; user-select:none; -webkit-user-select:none; touch-action:none;
+  }
+  #stage { position:fixed; inset:0; }
+  canvas { display:block; }
+
+  /* ===== HUD ===== */
+  #hud { position:fixed; inset:0; pointer-events:none; }
+  #hud.hidden { display:none; }
+  .panel {
+    position:absolute; background:rgba(10,22,44,.55);
+    border:1px solid rgba(120,170,255,.25); border-radius:12px;
+    backdrop-filter:blur(6px); padding:10px 14px;
+  }
+  #leftHud { top:14px; left:14px; min-width:230px; }
+  #rightHud{ top:14px; right:14px; text-align:right; }
+  .barlabel{ font-size:12px; opacity:.8; margin:6px 0 3px; display:flex; justify-content:space-between; }
+  .bar { height:12px; border-radius:6px; background:rgba(255,255,255,.12); overflow:hidden; }
+  .bar > i { display:block; height:100%; width:50%; border-radius:6px; transition:width .12s linear; }
+  .stam > i { background:linear-gradient(90deg,#3ad97f,#a7f06a); }
+  .hp   > i { background:linear-gradient(90deg,#ff6b6b,#ffb36b); }
+  .pstam> i { background:linear-gradient(90deg,#5ab8ff,#9ad6ff); }
+  .alt { font-size:13px; opacity:.9; }
+  .big { font-size:30px; font-weight:800; line-height:1.1; }
+  .sub { font-size:12px; opacity:.75; }
+  #objective { position:absolute; top:14px; left:50%; transform:translateX(-50%); text-align:center; padding:8px 18px; }
+  #objective .o1{ font-size:14px; font-weight:700; color:#ffe08a; }
+  #objective .o2{ font-size:12px; opacity:.8; margin-top:2px; }
+  #toast { position:absolute; left:50%; bottom:120px; transform:translateX(-50%);
+    background:rgba(10,22,44,.8); border:1px solid rgba(120,170,255,.35);
+    padding:8px 18px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .25s; white-space:nowrap; max-width:90vw; }
+  #ropeWarn { position:absolute; left:50%; top:90px; transform:translateX(-50%);
+    color:#ff9a6b; font-weight:700; font-size:15px; opacity:0; transition:opacity .2s; text-shadow:0 0 8px rgba(255,90,40,.6); }
+  #keys { position:absolute; bottom:14px; left:14px; font-size:12px; opacity:.82; line-height:1.9; }
+  #keys b { display:inline-block; min-width:58px; color:#ffe08a; }
+  #crosshair { position:absolute; left:50%; top:50%; width:5px; height:5px; margin:-2px 0 0 -2px; background:#fff; border-radius:50%; opacity:.5; }
+  #topBtns { position:absolute; top:14px; left:50%; transform:translate(-50%, 64px); display:flex; gap:8px; pointer-events:auto; }
+  .miniBtn { pointer-events:auto; cursor:pointer; background:rgba(10,22,44,.6); border:1px solid rgba(120,170,255,.3);
+    color:#eaf2ff; border-radius:10px; padding:6px 10px; font-size:13px; }
+  .miniBtn:active{ background:rgba(60,110,200,.6); }
+
+  /* ===== 터치 컨트롤 ===== */
+  #touchUI { position:fixed; inset:0; pointer-events:none; display:none; z-index:5; }
+  #touchUI.on { display:block; }
+  #touchZone { position:absolute; inset:0; pointer-events:auto; }
+  #joyBase { position:absolute; width:120px; height:120px; margin:-60px 0 0 -60px;
+    border-radius:50%; border:2px solid rgba(160,200,255,.5); background:rgba(80,130,220,.15); display:none; }
+  #joyKnob { position:absolute; width:54px; height:54px; margin:-27px 0 0 -27px; border-radius:50%;
+    background:rgba(160,200,255,.55); border:2px solid rgba(220,235,255,.8); }
+  .tbtn { position:absolute; pointer-events:auto; width:62px; height:62px; border-radius:50%;
+    background:rgba(20,40,80,.55); border:1.5px solid rgba(140,185,255,.45); color:#eaf2ff;
+    font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.1; }
+  .tbtn:active, .tbtn.act { background:rgba(70,120,210,.7); }
+  .tbtn .ic{ font-size:20px; }
+  #bJump  { right:104px; bottom:118px; }
+  #bSprint{ right:30px;  bottom:178px; }
+  #bRest  { right:30px;  bottom:34px; width:54px; height:54px; }
+  #bFood  { right:178px; bottom:48px; width:54px; height:54px; }
+  #bPiton { right:104px; bottom:38px; width:54px; height:54px; }
+  #bRescue{ right:30px;  bottom:104px; }
+
+  /* ===== Overlays ===== */
+  .overlay { position:fixed; inset:0; background:radial-gradient(circle at 50% 25%, #16335f, #060d1c 75%);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:18px; z-index:10; overflow:auto; }
+  .overlay.hidden { display:none; }
+  .title { font-size:62px; font-weight:900; letter-spacing:8px;
+    background:linear-gradient(180deg,#fff,#9cc6ff); -webkit-background-clip:text; background-clip:text; color:transparent;
+    text-shadow:0 8px 40px rgba(80,150,255,.3); }
+  .tagline { font-size:15px; opacity:.85; margin-top:4px; }
+  .card { margin-top:18px; width:min(620px,94vw); background:rgba(10,22,44,.5);
+    border:1px solid rgba(120,170,255,.25); border-radius:16px; padding:18px 20px; text-align:left; }
+  .card h3 { font-size:14px; color:#ffe08a; margin-bottom:10px; }
+  .peakRow { display:flex; gap:10px; flex-wrap:wrap; }
+  .peakBtn { flex:1; min-width:150px; cursor:pointer; pointer-events:auto; border-radius:12px; padding:12px;
+    border:2px solid rgba(120,170,255,.25); background:rgba(255,255,255,.04); transition:.12s; }
+  .peakBtn:hover{ border-color:rgba(150,200,255,.6); }
+  .peakBtn.sel { border-color:#7db4ff; background:rgba(70,130,230,.25); box-shadow:0 0 18px rgba(80,150,255,.35); }
+  .peakBtn .pn { font-size:15px; font-weight:800; }
+  .peakBtn .pd { font-size:12px; opacity:.8; margin-top:3px; }
+  .peakBtn .pmeta { font-size:11px; opacity:.7; margin-top:6px; }
+  .modeRow { display:flex; gap:10px; margin-top:6px; }
+  .modeBtn { flex:1; cursor:pointer; pointer-events:auto; border-radius:10px; padding:10px; text-align:center;
+    border:2px solid rgba(120,170,255,.25); background:rgba(255,255,255,.04); font-size:13.5px; font-weight:700; }
+  .modeBtn.sel { border-color:#7db4ff; background:rgba(70,130,230,.25); }
+  #onlineFields { margin-top:12px; display:none; gap:8px; flex-wrap:wrap; }
+  #onlineFields.on { display:flex; }
+  .fld { display:flex; flex-direction:column; gap:3px; font-size:11px; opacity:.85; }
+  .fld input { pointer-events:auto; background:rgba(255,255,255,.08); border:1px solid rgba(120,170,255,.3);
+    color:#fff; border-radius:8px; padding:8px 10px; font-size:14px; width:150px; }
+  .help { font-size:12.5px; line-height:1.7; opacity:.9; }
+  .help .k { color:#9cd0ff; font-weight:600; }
+  .btnRow { display:flex; gap:12px; margin-top:22px; flex-wrap:wrap; justify-content:center; }
+  .btn { pointer-events:auto; cursor:pointer; font-size:18px; font-weight:800; letter-spacing:1px; color:#08152b;
+    background:linear-gradient(180deg,#bfe3ff,#6db4ff); border:none; border-radius:30px; padding:14px 40px;
+    box-shadow:0 10px 30px rgba(70,140,255,.4); transition:transform .1s; }
+  .btn:hover{ transform:translateY(-2px); }
+  .btn.ghost { background:transparent; color:#bcd6ff; border:2px solid rgba(150,200,255,.5); box-shadow:none; }
+  .endbig { font-size:46px; font-weight:900; }
+  .stats { margin-top:14px; font-size:15px; line-height:2; opacity:.92; }
+  .stats b { color:#ffe08a; }
+  #netStatus { font-size:12.5px; margin-top:8px; opacity:.9; min-height:18px; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="leftHud" class="panel">
+    <div style="font-weight:800;font-size:15px;">🧗 나 (등반가)</div>
+    <div class="barlabel"><span>스태미나</span><span id="stamTxt">100</span></div>
+    <div class="bar stam"><i id="stamBar"></i></div>
+    <div class="barlabel"><span>체력</span><span id="hpTxt">100</span></div>
+    <div class="bar hp"><i id="hpBar"></i></div>
+    <div class="barlabel" style="margin-top:10px;"><span>🤝 <span id="partnerName">파트너</span></span><span id="pstamTxt">100</span></div>
+    <div class="bar pstam"><i id="pstamBar"></i></div>
+    <div style="margin-top:8px;font-size:12px;opacity:.85;">⛏ 피톤 <b id="pitonTxt">8</b> · 🍫 <b id="foodTxt">3</b> · <span id="partnerState">동행 중</span></div>
+  </div>
+
+  <div id="rightHud" class="panel">
+    <div class="sub" id="peakNameTxt">중급봉</div>
+    <div class="big"><span id="altTxt">0</span><span style="font-size:16px;">m</span></div>
+    <div class="alt">정상까지 <b id="toGo">—</b>m</div>
+    <div class="sub" style="margin-top:8px;" id="weatherTxt">☀ 맑음</div>
+    <div class="sub" id="timeTxt">00:00</div>
+  </div>
+
+  <div id="objective" class="panel">
+    <div class="o1">🏔 정상 깃발에 <span id="objWho">파트너</span>와 함께 도달하라</div>
+    <div class="o2">가까이 붙어 스태미나를 빠르게 회복하세요</div>
+  </div>
+
+  <div id="topBtns">
+    <div class="miniBtn" id="soundBtn">🔊</div>
+    <div class="miniBtn" id="menuBtn">⏸ 메뉴</div>
+  </div>
+
+  <div id="ropeWarn">⚠ 로프가 팽팽합니다 — 파트너에게 가까이!</div>
+  <div id="toast"></div>
+  <div id="crosshair"></div>
+
+  <div id="keys" class="panel">
+    <div><b>WASD</b> 이동 · <b>마우스</b> 시점</div>
+    <div><b>Shift</b> 빠른 등반 · <b>Space</b> 점프</div>
+    <div><b>R</b> 휴식 · <b>F</b> 행동식 · <b>M</b> 음소거</div>
+    <div><b>Q</b> 피톤 · <b>E</b> 구조/당기기</div>
+  </div>
+</div>
+
+<!-- 터치 컨트롤 -->
+<div id="touchUI">
+  <div id="touchZone"></div>
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <div class="tbtn" id="bJump"><span class="ic">⤒</span></div>
+  <div class="tbtn" id="bSprint">질주</div>
+  <div class="tbtn" id="bRest">휴식</div>
+  <div class="tbtn" id="bFood">🍫</div>
+  <div class="tbtn" id="bPiton">⛏</div>
+  <div class="tbtn" id="bRescue">구조</div>
+</div>
+
+<!-- 시작 화면 -->
+<div id="start" class="overlay">
+  <div class="title">PEAK</div>
+  <div class="tagline">AI 또는 친구와 로프로 연결해 정상까지 — 3D 협동 등반</div>
+
+  <div class="card">
+    <h3>① 봉우리 선택 (난이도)</h3>
+    <div class="peakRow" id="peakRow"></div>
+  </div>
+
+  <div class="card">
+    <h3>② 모드 선택</h3>
+    <div class="modeRow">
+      <div class="modeBtn sel" data-mode="solo">🤖 싱글 — AI 파트너</div>
+      <div class="modeBtn" data-mode="online">🌐 온라인 — 친구와 co-op</div>
+    </div>
+    <div id="onlineFields">
+      <label class="fld">방 코드<input id="roomInput" value="PEAK" maxlength="12"></label>
+      <label class="fld">닉네임<input id="nameInput" value="등반가" maxlength="16"></label>
+      <label class="fld">서버 주소<input id="serverInput" value="ws://localhost:8742"></label>
+    </div>
+    <div id="netStatus"></div>
+  </div>
+
+  <div class="card">
+    <h3>조작 & 협동 팁</h3>
+    <div class="help">
+      <span class="k">WASD/터치 조이스틱</span> 이동 · <span class="k">Shift/질주</span> 빠른 등반(스태미나↑) · <span class="k">Space</span> 점프<br>
+      <span class="k">R</span> 휴식 · <span class="k">F</span> 행동식 · <span class="k">Q</span> 피톤(체크포인트) · <span class="k">E</span> 파트너 구조/당기기<br>
+      🤝 가까이 붙으면 둘 다 회복 가속 · 🪢 멀어지면 로프가 팽팽해 둘 다 지침 · ⛏ 피톤은 추락 시 복귀 지점
+    </div>
+  </div>
+
+  <div class="btnRow">
+    <button class="btn" id="startBtn">등반 시작 ▲</button>
+    <button class="btn ghost" id="resumeBtn" style="display:none;">이어서 등반 ↺</button>
+  </div>
+</div>
+
+<!-- 종료 화면 -->
+<div id="end" class="overlay hidden">
+  <div class="endbig" id="endTitle">🏔 정상 정복!</div>
+  <div class="stats" id="endStats"></div>
+  <div class="btnRow"><button class="btn" id="againBtn">다시 등반 ↻</button></div>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+/* =========================================================================
+   PEAK — 협동 등반 (Three.js, single file)
+   기능: AI/온라인 협동 · 스태미나 · 로프 · 피톤 · 날씨/낙석
+         + 모바일 터치 · 사운드/BGM · 체크포인트 세이브 · 다중 봉우리
+   ========================================================================= */
+'use strict';
+
+// ---------- 봉우리(난이도) 정의 ----------
+const PEAKS = {
+  beginner:{ key:'beginner', name:'🌄 초급봉 새벽', diff:'쉬움',  peakH:110, maxR:300, exp:2.5, snowline:78,  ridge:8,  noiseAmp:42, seed:11,  rockBase:22, blizzardP:0.15, sky:0xbfe0ff, sun:0xfff0d0 },
+  normal:  { key:'normal',   name:'🏔 중급봉 칼바람', diff:'보통', peakH:175, maxR:300, exp:2.0, snowline:95,  ridge:10, noiseAmp:60, seed:50,  rockBase:14, blizzardP:0.40, sky:0x9fc6ef, sun:0xfff2d8 },
+  expert:  { key:'expert',   name:'⛰ 상급봉 흑벽',   diff:'어려움',peakH:235, maxR:300, exp:1.7, snowline:108, ridge:13, noiseAmp:80, seed:123, rockBase:8,  blizzardP:0.60, sky:0x86b0e0, sun:0xffe6c0 },
+};
+let CFG = PEAKS.normal;
+const SUMMIT = new THREE.Vector3(0,0,0);
+const EYE = 1.7, ROPE_LEN = 26;
+const IS_TOUCH = matchMedia('(pointer:coarse)').matches || ('ontouchstart' in window) || location.hash.indexOf('touch')>=0;
+
+// ---------- 값 노이즈 ----------
+function hash(x,y){ let h=x*374761393+y*668265263; h=(h^(h>>13))*1274126177; return ((h^(h>>16))>>>0)/4294967295; }
+function smooth(t){ return t*t*(3-2*t); }
+function valNoise(x,y){ const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi;
+  const a=hash(xi,yi),b=hash(xi+1,yi),c=hash(xi,yi+1),d=hash(xi+1,yi+1),u=smooth(xf),v=smooth(yf);
+  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(a,b,u),THREE.MathUtils.lerp(c,d,u),v); }
+function fbm(x,y){ let s=0,amp=0.5,freq=1; for(let i=0;i<5;i++){ s+=amp*valNoise(x*freq,y*freq); freq*=2; amp*=0.5; } return s; }
+
+// ---------- 지형 ----------
+function terrainHeight(x,z){
+  const r=Math.sqrt(x*x+z*z);
+  const t=Math.max(0,1-r/CFG.maxR);
+  const base=CFG.peakH*Math.pow(t,CFG.exp);
+  const n=(fbm(x*0.012+CFG.seed, z*0.012+CFG.seed)-0.5)*CFG.noiseAmp*t;
+  const ridge=Math.sin(x*0.02)*Math.cos(z*0.02)*CFG.ridge*t;
+  let h=base+n+ridge;
+  if(r>CFG.maxR*0.92) h*=0.3;
+  return Math.max(0,h);
+}
+const _e=0.6;
+function gradient(x,z){ return { gx:(terrainHeight(x+_e,z)-terrainHeight(x-_e,z))/(2*_e), gz:(terrainHeight(x,z+_e)-terrainHeight(x,z-_e))/(2*_e) }; }
+function slopeMag(x,z){ const g=gradient(x,z); return Math.hypot(g.gx,g.gz); }
+
+// =========================================================================
+//  THREE 셋업
+// =========================================================================
+const stage=document.getElementById('stage');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(CFG.sky);
+scene.fog=new THREE.Fog(CFG.sky,220,520);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,1500);
+
+const hemi=new THREE.HemisphereLight(0xcfe6ff,0x40342a,0.75); scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff2d8,1.15); sun.position.set(180,260,120);
+sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.near=1; sun.shadow.camera.far=800;
+sun.shadow.camera.left=-300; sun.shadow.camera.right=300; sun.shadow.camera.top=300; sun.shadow.camera.bottom=-300;
+scene.add(sun);
+const sunTarget=new THREE.Object3D(); scene.add(sunTarget); sun.target=sunTarget;
+
+// =========================================================================
+//  월드(지형/깃발/장식) — 봉우리마다 재생성
+// =========================================================================
+let worldGroup=new THREE.Group(); scene.add(worldGroup);
+let terrain, cloth, flag, beam;
+const SEG=190;
+
+function disposeGroup(g){
+  g.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material){ const m=o.material; (Array.isArray(m)?m:[m]).forEach(x=>x.dispose&&x.dispose()); } });
+  while(g.children.length) g.remove(g.children[0]);
+}
+
+function buildWorld(){
+  disposeGroup(worldGroup);
+  scene.background.setHex(CFG.sky); scene.fog.color.setHex(CFG.sky); sun.color.setHex(CFG.sun);
+
+  // 지형
+  const geo=new THREE.PlaneGeometry(CFG.maxR*2,CFG.maxR*2,SEG,SEG);
+  geo.rotateX(-Math.PI/2);
+  const p=geo.attributes.position; const colors=new Float32Array(p.count*3);
+  const cGrass=new THREE.Color(0x4a7a3a),cRock=new THREE.Color(0x6f6457),cSnow=new THREE.Color(0xf2f6ff),cDirt=new THREE.Color(0x7c6a4a),tc=new THREE.Color();
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),z=p.getZ(i),h=terrainHeight(x,z),s=slopeMag(x,z);
+    p.setY(i,h);
+    if(h>CFG.snowline)   tc.copy(cSnow).lerp(cRock,THREE.MathUtils.clamp((s-0.6)*0.7,0,0.5));
+    else if(s>0.85)      tc.copy(cRock);
+    else if(h>40)        tc.copy(cDirt).lerp(cRock,THREE.MathUtils.clamp(s-0.4,0,1));
+    else                 tc.copy(cGrass).lerp(cDirt,THREE.MathUtils.clamp(s,0,1));
+    tc.offsetHSL(0,0,(fbm(x*0.05,z*0.05)-0.5)*0.12);
+    colors[i*3]=tc.r; colors[i*3+1]=tc.g; colors[i*3+2]=tc.b;
+  }
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  terrain=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95}));
+  terrain.receiveShadow=true; worldGroup.add(terrain);
+
+  // 깃발
+  flag=new THREE.Group();
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,9,8),new THREE.MeshStandardMaterial({color:0x553311}));
+  pole.position.y=4.5; pole.castShadow=true; flag.add(pole);
+  cloth=new THREE.Mesh(new THREE.PlaneGeometry(5,3),new THREE.MeshStandardMaterial({color:0xff3b3b,side:THREE.DoubleSide}));
+  cloth.position.set(2.5,7.5,0); flag.add(cloth);
+  flag.position.set(SUMMIT.x,terrainHeight(SUMMIT.x,SUMMIT.z),SUMMIT.z); worldGroup.add(flag);
+
+  beam=new THREE.Mesh(new THREE.CylinderGeometry(3,3,400,16,1,true),
+    new THREE.MeshBasicMaterial({color:0xffe08a,transparent:true,opacity:0.12,side:THREE.DoubleSide,depthWrite:false}));
+  beam.position.set(SUMMIT.x,terrainHeight(SUMMIT.x,SUMMIT.z)+200,SUMMIT.z); worldGroup.add(beam);
+
+  // 장식
+  const rockGeo=new THREE.DodecahedronGeometry(1,0), rockMat=new THREE.MeshStandardMaterial({color:0x6b6155,roughness:1,flatShading:true});
+  const rocks=new THREE.InstancedMesh(rockGeo,rockMat,300);
+  const treeGeo=new THREE.ConeGeometry(1.4,5,7), treeMat=new THREE.MeshStandardMaterial({color:0x2f5a37,roughness:1,flatShading:true});
+  const trees=new THREE.InstancedMesh(treeGeo,treeMat,240);
+  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),sv=new THREE.Vector3(); let ri=0,ti=0;
+  for(let i=0;i<800;i++){
+    const ang=Math.random()*Math.PI*2, rad=Math.sqrt(Math.random())*CFG.maxR*0.95;
+    const x=Math.cos(ang)*rad,z=Math.sin(ang)*rad,h=terrainHeight(x,z),sl=slopeMag(x,z);
+    if(h<70&&sl<0.8&&ti<240){ const sc=0.8+Math.random()*1.6; m.compose(new THREE.Vector3(x,h+sc*2.4,z),q,sv.set(sc,sc,sc)); trees.setMatrixAt(ti++,m); }
+    else if(sl>0.5&&ri<300){ const sc=0.8+Math.random()*2.4; q.setFromEuler(new THREE.Euler(Math.random()*3,Math.random()*3,Math.random()*3)); m.compose(new THREE.Vector3(x,h+sc*0.4,z),q,sv.set(sc,sc*0.8,sc)); rocks.setMatrixAt(ri++,m); }
+  }
+  rocks.count=ri; trees.count=ti; rocks.castShadow=true; trees.castShadow=true;
+  worldGroup.add(rocks); worldGroup.add(trees);
+}
+
+// =========================================================================
+//  캐릭터 / 로프 / 피톤
+// =========================================================================
+function makeClimber(color,packColor){
+  const g=new THREE.Group();
+  const skin=new THREE.MeshStandardMaterial({color:0xffd9b3,roughness:0.6});
+  const bm=new THREE.MeshStandardMaterial({color,roughness:0.7});
+  const limbMat=new THREE.MeshStandardMaterial({color,roughness:0.7});
+  const bootMat=new THREE.MeshStandardMaterial({color:0x3a2a1a,roughness:0.85});
+
+  // 몸통
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.46,0.95,12),bm); body.position.y=1.08; body.castShadow=true; g.add(body);
+  const torsoTop=new THREE.Mesh(new THREE.SphereGeometry(0.4,12,8),bm); torsoTop.position.y=1.55; torsoTop.castShadow=true; g.add(torsoTop);
+
+  // 다리 (고관절 피벗에서 회전)
+  function leg(x){ const pv=new THREE.Group(); pv.position.set(x,0.6,0);
+    const thigh=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.14,0.6,8),limbMat); thigh.position.y=-0.3; thigh.castShadow=true; pv.add(thigh);
+    const boot=new THREE.Mesh(new THREE.BoxGeometry(0.25,0.18,0.4),bootMat); boot.position.set(0,-0.62,0.06); boot.castShadow=true; pv.add(boot);
+    g.add(pv); return pv; }
+  const legL=leg(-0.2), legR=leg(0.2);
+
+  // 팔 (어깨 피벗)
+  function arm(x){ const pv=new THREE.Group(); pv.position.set(x,1.5,0);
+    const upper=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.11,0.62,8),limbMat); upper.position.y=-0.31; upper.castShadow=true; pv.add(upper);
+    const hand=new THREE.Mesh(new THREE.SphereGeometry(0.12,8,6),skin); hand.position.y=-0.64; pv.add(hand);
+    g.add(pv); return pv; }
+  const armL=arm(-0.52), armR=arm(0.52);
+
+  // 머리
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.38,16,12),skin); head.position.y=1.95; head.castShadow=true; g.add(head);
+  // 얼굴: 눈 (정면 +z)
+  const eyeMat=new THREE.MeshStandardMaterial({color:0x222222,roughness:0.3});
+  const eyeGeo=new THREE.SphereGeometry(0.055,10,10);
+  const eyeL=new THREE.Mesh(eyeGeo,eyeMat); eyeL.position.set(-0.13,2.0,0.34); g.add(eyeL);
+  const eyeR=new THREE.Mesh(eyeGeo,eyeMat); eyeR.position.set(0.13,2.0,0.34); g.add(eyeR);
+  // 볼 홍조
+  const cheekMat=new THREE.MeshStandardMaterial({color:0xff8f7a,roughness:0.9,transparent:true,opacity:0.55});
+  const cheekGeo=new THREE.SphereGeometry(0.075,8,8);
+  const ckL=new THREE.Mesh(cheekGeo,cheekMat); ckL.position.set(-0.21,1.88,0.31); ckL.scale.z=0.4; g.add(ckL);
+  const ckR=new THREE.Mesh(cheekGeo,cheekMat); ckR.position.set(0.21,1.88,0.31); ckR.scale.z=0.4; g.add(ckR);
+  // 미소 (반원 토러스, ∪ 모양)
+  const smile=new THREE.Mesh(new THREE.TorusGeometry(0.1,0.022,6,14,Math.PI),new THREE.MeshStandardMaterial({color:0x7a3f2a}));
+  smile.position.set(0,1.86,0.35); smile.rotation.z=Math.PI; g.add(smile);
+
+  // 모자 (비니 + 챙 + 방울)
+  const hatMat=new THREE.MeshStandardMaterial({color:packColor,roughness:0.75});
+  const beanie=new THREE.Mesh(new THREE.SphereGeometry(0.42,16,10,0,Math.PI*2,0,Math.PI*0.58),hatMat); beanie.position.y=2.06; beanie.castShadow=true; g.add(beanie);
+  const brim=new THREE.Mesh(new THREE.TorusGeometry(0.4,0.07,8,20),hatMat); brim.position.y=2.0; brim.rotation.x=Math.PI/2; g.add(brim);
+  const pom=new THREE.Mesh(new THREE.SphereGeometry(0.11,10,8),new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.95})); pom.position.y=2.44; g.add(pom);
+
+  // 배낭
+  const pack=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.9,0.45),new THREE.MeshStandardMaterial({color:packColor,roughness:0.8})); pack.position.set(0,1.15,-0.55); pack.castShadow=true; g.add(pack);
+
+  g.userData.limbs={armL,armR,legL,legR}; g.userData.phase=Math.random()*10; g.userData.moving=false;
+  return g;
+}
+// 걷기 애니메이션: 팔다리 스윙 / 정지 시 휴식 자세 복귀
+function stepClimber(g, moving, t){
+  const L=g.userData&&g.userData.limbs; if(!L) return;
+  if(moving){ const s=Math.sin((t+g.userData.phase)*9)*0.6;
+    L.legL.rotation.x=s;  L.legR.rotation.x=-s;
+    L.armL.rotation.x=-s*0.85; L.armR.rotation.x=s*0.85;
+  } else for(const k in L){ L[k].rotation.x=THREE.MathUtils.lerp(L[k].rotation.x,0,0.15); }
+}
+const player=makeClimber(0x3b6fff,0x223a77);
+const partner=makeClimber(0xff5a3b,0x772a22);
+scene.add(player); scene.add(partner);
+
+const ROPE_PTS=18;
+const ropeGeo=new THREE.BufferGeometry();
+ropeGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(ROPE_PTS*3),3));
+const rope=new THREE.Line(ropeGeo,new THREE.LineBasicMaterial({color:0xffcf6b}));
+scene.add(rope);
+function updateRope(a,b,tension){
+  const arr=ropeGeo.attributes.position.array;
+  const sag=THREE.MathUtils.clamp((ROPE_LEN-a.distanceTo(b))*0.12,0,6)*(1-tension);
+  for(let i=0;i<ROPE_PTS;i++){ const t=i/(ROPE_PTS-1);
+    arr[i*3]=THREE.MathUtils.lerp(a.x,b.x,t);
+    arr[i*3+1]=THREE.MathUtils.lerp(a.y,b.y,t)-Math.sin(t*Math.PI)*Math.max(0.5,sag)+1.2;
+    arr[i*3+2]=THREE.MathUtils.lerp(a.z,b.z,t);
+  }
+  ropeGeo.attributes.position.needsUpdate=true;
+  rope.material.color.setHex(tension>0.5?0xff5a3b:0xffcf6b);
+}
+
+let pitons=[];
+const pitonMeshes=[];
+const pitonGeo=new THREE.ConeGeometry(0.35,1.2,6);
+const pitonMat=new THREE.MeshStandardMaterial({color:0xcfd6e0,metalness:0.6,roughness:0.4,emissive:0x224466,emissiveIntensity:0.3});
+function placePiton(p){ const m=new THREE.Mesh(pitonGeo,pitonMat); m.position.copy(p); m.position.y+=0.4; m.rotation.x=Math.PI; m.castShadow=true; scene.add(m); pitonMeshes.push(m); pitons.push(m.position.clone()); }
+function clearPitons(){ pitonMeshes.forEach(m=>scene.remove(m)); pitonMeshes.length=0; pitons.length=0; }
+
+// =========================================================================
+//  날씨 (눈 / 돌풍 / 낙석)
+// =========================================================================
+const SNOW_N=1400;
+const snowGeo=new THREE.BufferGeometry(), snowPos=new Float32Array(SNOW_N*3), snowVel=new Float32Array(SNOW_N);
+for(let i=0;i<SNOW_N;i++){ snowPos[i*3]=(Math.random()-0.5)*300; snowPos[i*3+1]=Math.random()*180; snowPos[i*3+2]=(Math.random()-0.5)*300; snowVel[i]=6+Math.random()*10; }
+snowGeo.setAttribute('position',new THREE.BufferAttribute(snowPos,3));
+const snow=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.6,transparent:true,opacity:0,depthWrite:false}));
+scene.add(snow);
+
+const rockfalls=[];
+const fallGeo=new THREE.DodecahedronGeometry(1.4,0), fallMat=new THREE.MeshStandardMaterial({color:0x4a4038,roughness:1,flatShading:true});
+
+// =========================================================================
+//  사운드 (Web Audio, 외부파일 없이 합성)
+// =========================================================================
+const Sound={
+  ctx:null, master:null, bgmGain:null, windGain:null, muted:false, started:false, stepT:0,
+  init(){ if(this.ctx) return; const C=window.AudioContext||window.webkitAudioContext; if(!C) return;
+    this.ctx=new C(); this.master=this.ctx.createGain(); this.master.gain.value=this.muted?0:0.6; this.master.connect(this.ctx.destination); },
+  start(){ this.init(); if(!this.ctx||this.started) return; this.started=true;
+    if(this.ctx.state==='suspended') this.ctx.resume();
+    // BGM: 잔잔한 패드 + 느린 스웰
+    const now=this.ctx.currentTime; this.bgmGain=this.ctx.createGain(); this.bgmGain.gain.value=0.0; this.bgmGain.connect(this.master);
+    const lp=this.ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=900; lp.connect(this.bgmGain);
+    [110,164.81,220].forEach((f,i)=>{ const o=this.ctx.createOscillator(); o.type=i===2?'triangle':'sine'; o.frequency.value=f; o.detune.value=(i-1)*4;
+      const g=this.ctx.createGain(); g.gain.value=i===2?0.12:0.2; o.connect(g); g.connect(lp); o.start(); });
+    const lfo=this.ctx.createOscillator(); lfo.frequency.value=0.05; const lg=this.ctx.createGain(); lg.gain.value=0.06;
+    lfo.connect(lg); lg.connect(this.bgmGain.gain); lfo.start();
+    this.bgmGain.gain.setValueAtTime(0.0,now); this.bgmGain.gain.linearRampToValueAtTime(0.10,now+4);
+    // 바람 노이즈
+    const buf=this.ctx.createBuffer(1,this.ctx.sampleRate*2,this.ctx.sampleRate); const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+    const src=this.ctx.createBufferSource(); src.buffer=buf; src.loop=true;
+    const bp=this.ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=550; bp.Q.value=0.7;
+    this.windGain=this.ctx.createGain(); this.windGain.gain.value=0; src.connect(bp); bp.connect(this.windGain); this.windGain.connect(this.master); src.start();
+  },
+  setWind(v){ if(this.windGain) this.windGain.gain.value=THREE.MathUtils.clamp(v,0,0.35); },
+  tone(f,dur,type,vol,glide){ if(!this.ctx||this.muted) return; const t=this.ctx.currentTime;
+    const o=this.ctx.createOscillator(),g=this.ctx.createGain(); o.type=type||'sine'; o.frequency.setValueAtTime(f,t);
+    if(glide) o.frequency.exponentialRampToValueAtTime(glide,t+dur);
+    g.gain.setValueAtTime(vol||0.2,t); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.connect(g); g.connect(this.master); o.start(); o.stop(t+dur+0.02); },
+  noise(dur,freq,vol){ if(!this.ctx||this.muted) return; const t=this.ctx.currentTime;
+    const buf=this.ctx.createBuffer(1,this.ctx.sampleRate*dur,this.ctx.sampleRate); const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
+    const s=this.ctx.createBufferSource(); s.buffer=buf; const f=this.ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=freq||1200;
+    const g=this.ctx.createGain(); g.gain.value=vol||0.3; s.connect(f); f.connect(g); g.connect(this.master); s.start(); },
+  step(){ this.noise(0.05,800,0.12); },
+  sfx(name){ switch(name){
+    case 'piton': this.tone(1100,0.06,'square',0.18,700); setTimeout(()=>this.tone(1500,0.05,'square',0.12,900),60); break;
+    case 'eat':   this.tone(440,0.12,'sine',0.2,760); break;
+    case 'rescue':[523,659,784].forEach((f,i)=>setTimeout(()=>this.tone(f,0.16,'triangle',0.2),i*70)); break;
+    case 'rock':  this.noise(0.5,220,0.4); this.tone(70,0.5,'sawtooth',0.15,40); break;
+    case 'hit':   this.noise(0.25,500,0.35); this.tone(120,0.2,'square',0.2,60); break;
+    case 'win':   [523,659,784,1046,1318].forEach((f,i)=>setTimeout(()=>this.tone(f,0.3,'triangle',0.22),i*130)); break;
+    case 'lose':  [440,349,261].forEach((f,i)=>setTimeout(()=>this.tone(f,0.35,'sine',0.2,f*0.6),i*180)); break;
+    case 'ui':    this.tone(660,0.07,'square',0.12,880); break;
+    case 'peer':  this.tone(784,0.12,'triangle',0.2,1046); break;
+  } },
+  toggleMute(){ this.muted=!this.muted; if(this.master) this.master.gain.value=this.muted?0:0.6; return this.muted; }
+};
+
+// =========================================================================
+//  입력 (키보드 + 터치 통합)
+// =========================================================================
+const keys={};
+addEventListener('keydown',e=>{ keys[e.code]=true;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  if(e.code==='KeyM') toggleSound();
+  if(e.code==='Escape' && state.running) openMenu();
+},{passive:false});
+addEventListener('keyup',e=>{ keys[e.code]=false; });
+
+let yaw=Math.PI, pitch=-0.25, locked=false;
+renderer.domElement.addEventListener('click',()=>{ if(state.running && !IS_TOUCH && !locked) renderer.domElement.requestPointerLock(); });
+document.addEventListener('pointerlockchange',()=>{ locked=document.pointerLockElement===renderer.domElement; });
+document.addEventListener('mousemove',e=>{ if(!locked) return; yaw-=e.movementX*0.0024; pitch=THREE.MathUtils.clamp(pitch-e.movementY*0.0024,-1.1,0.5); });
+
+// --- 터치 ---
+const touch={mx:0,my:0,sprint:false,rest:false,jump:false};
+const touchEdge={food:false,piton:false,rescue:false};
+let movePid=null, lookPid=null, lookLast=null, joyOrigin=null;
+function setupTouch(){
+  if(!IS_TOUCH) return;
+  document.getElementById('touchUI').classList.add('on');
+  document.getElementById('keys').style.display='none';
+  const zone=document.getElementById('touchZone');
+  const base=document.getElementById('joyBase'), knob=document.getElementById('joyKnob');
+  zone.addEventListener('pointerdown',e=>{
+    if(e.clientX < innerWidth*0.5 && movePid===null){
+      movePid=e.pointerId; joyOrigin={x:e.clientX,y:e.clientY};
+      base.style.left=e.clientX+'px'; base.style.top=e.clientY+'px'; base.style.display='block';
+      knob.style.left='60px'; knob.style.top='60px';
+    } else if(lookPid===null){ lookPid=e.pointerId; lookLast={x:e.clientX,y:e.clientY}; }
+  });
+  zone.addEventListener('pointermove',e=>{
+    if(e.pointerId===movePid && joyOrigin){
+      let dx=e.clientX-joyOrigin.x, dy=e.clientY-joyOrigin.y; const R=55; const d=Math.hypot(dx,dy);
+      if(d>R){ dx*=R/d; dy*=R/d; }
+      knob.style.left=(60+dx)+'px'; knob.style.top=(60+dy)+'px';
+      touch.mx=dx/R; touch.my=-dy/R;
+    } else if(e.pointerId===lookPid && lookLast){
+      yaw-=(e.clientX-lookLast.x)*0.006; pitch=THREE.MathUtils.clamp(pitch-(e.clientY-lookLast.y)*0.006,-1.1,0.5);
+      lookLast={x:e.clientX,y:e.clientY};
+    }
+  });
+  const end=e=>{ if(e.pointerId===movePid){ movePid=null; joyOrigin=null; touch.mx=0; touch.my=0; base.style.display='none'; } if(e.pointerId===lookPid){ lookPid=null; lookLast=null; } };
+  zone.addEventListener('pointerup',end); zone.addEventListener('pointercancel',end);
+  const hold=(id,on,off)=>{ const el=document.getElementById(id);
+    el.addEventListener('pointerdown',e=>{e.stopPropagation(); el.classList.add('act'); on();});
+    const up=e=>{ el.classList.remove('act'); off&&off(); }; el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up); el.addEventListener('pointerleave',up); };
+  hold('bJump',()=>touch.jump=true,()=>touch.jump=false);
+  hold('bRest',()=>touch.rest=true,()=>touch.rest=false);
+  const tap=(id,fn)=>{ const el=document.getElementById(id); el.addEventListener('pointerdown',e=>{e.stopPropagation(); el.classList.add('act'); fn(); setTimeout(()=>el.classList.remove('act'),120);}); };
+  document.getElementById('bSprint').addEventListener('pointerdown',e=>{e.stopPropagation(); touch.sprint=!touch.sprint; document.getElementById('bSprint').classList.toggle('act',touch.sprint);});
+  tap('bFood',()=>touchEdge.food=true);
+  tap('bPiton',()=>touchEdge.piton=true);
+  tap('bRescue',()=>touchEdge.rescue=true);
+}
+function consumeEdge(name,code){ let v=false; if(keys[code]){ keys[code]=false; v=true; } if(touchEdge[name]){ touchEdge[name]=false; v=true; } return v; }
+
+// =========================================================================
+//  네트워킹 (온라인 co-op) — 서버 없으면 자동으로 AI 파트너
+// =========================================================================
+const remotes=new Map(); // id -> {name,pos,rot,stam,hp,sliding,mesh}
+const Net={
+  ws:null, connected:false,
+  connect(url,room,name,peakKey,onResult){
+    try{ this.ws=new WebSocket(url); }catch(e){ onResult(false,'주소 오류'); return; }
+    const t=setTimeout(()=>{ if(!this.connected){ try{this.ws.close();}catch{} onResult(false,'연결 시간 초과'); } },4000);
+    this.ws.onopen=()=>{ this.ws.send(JSON.stringify({t:'join',room,name,peak:peakKey})); };
+    this.ws.onmessage=e=>{ let m; try{m=JSON.parse(e.data);}catch{return;} this.handle(m,()=>{ clearTimeout(t); this.connected=true; onResult(true,'',m); }); };
+    this.ws.onerror=()=>{ clearTimeout(t); if(!this.connected) onResult(false,'서버에 연결할 수 없습니다'); };
+    this.ws.onclose=()=>{ this.connected=false; if(state.running){ state.online=false; toast('🔌 서버 연결 끊김 — AI 파트너로 전환'); } };
+  },
+  handle(m,welcomeCb){
+    switch(m.t){
+      case 'welcome': if(welcomeCb) welcomeCb(); state.netId=m.id;
+        (m.peers||[]).forEach(p=>addRemote(p.id,p.name)); pickPartner(); break;
+      case 'peer-join': addRemote(m.id,m.name); pickPartner(); toast('🤝 '+m.name+' 입장!'); Sound.sfx('peer'); break;
+      case 'peer-leave': { const r=remotes.get(m.id); const nm=r?r.name:'동료'; removeRemote(m.id);
+        if(state.partnerId===m.id){ state.partnerId=null; pickPartner(); } toast('👋 '+nm+' 퇴장'); break; }
+      case 'state': { const r=remotes.get(m.id); if(r){ r.pos.set(m.x,m.y,m.z); r.rot=m.ry; r.stam=m.st; r.hp=m.hp; r.sliding=!!m.sl; r.moving=!!m.mv; r.last=performance.now(); } break; }
+      case 'event':
+        if(m.e==='piton'){ placePiton(new THREE.Vector3(m.x,m.y,m.z)); }
+        else if(m.e==='win'){ if(!state.won) endGame(true); }
+        else if(m.e==='rescue'){ toast('🤝 동료가 당신을 잡아줬다!'); }
+        break;
+    }
+  },
+  send(o){ if(this.ws && this.connected && this.ws.readyState===1) this.ws.send(JSON.stringify(o)); }
+};
+const REMOTE_COLORS=[0xff5a3b,0x35d07f,0xc26bff,0xffb13b];
+function addRemote(id,name){ if(remotes.has(id)) return;
+  remotes.set(id,{name,pos:player.position.clone(),rot:0,stam:100,hp:100,sliding:false,moving:false,mesh:null,last:performance.now()}); }
+function removeRemote(id){ const r=remotes.get(id); if(r&&r.mesh) scene.remove(r.mesh); remotes.delete(id); }
+function pickPartner(){
+  if(state.partnerId && remotes.has(state.partnerId)) return;
+  const first=[...remotes.keys()][0];
+  if(first){ state.partnerId=first; const r=remotes.get(first); if(r.mesh){ scene.remove(r.mesh); r.mesh=null; } // 파트너는 공유 partner 메쉬 사용
+    document.getElementById('partnerName').textContent=r.name; document.getElementById('objWho').textContent=r.name; }
+  else { state.partnerId=null; document.getElementById('partnerName').textContent='파트너'; document.getElementById('objWho').textContent='파트너'; }
+}
+function maintainRemoteMeshes(){
+  let ci=1;
+  remotes.forEach((r,id)=>{
+    if(id===state.partnerId) return; // 공유 partner 사용
+    if(!r.mesh){ r.mesh=makeClimber(REMOTE_COLORS[ci%REMOTE_COLORS.length],0x333333); scene.add(r.mesh); }
+    r.mesh.position.lerp(r.pos,0.3); r.mesh.position.y=terrainHeight(r.mesh.position.x,r.mesh.position.z);
+    r.mesh.rotation.y=r.rot; ci++;
+  });
+}
+
+// =========================================================================
+//  체크포인트 세이브 (localStorage)
+// =========================================================================
+const SAVE_KEY='peak_save_v1';
+function saveGame(){ if(state.online||!state.running||state.won) return;
+  try{ localStorage.setItem(SAVE_KEY,JSON.stringify({
+    peak:CFG.key, time:state.time, hp:state.hp, stamina:state.stamina, food:state.food, falls:state.falls,
+    pitonsLeft:state.pitonsLeft, pitons:pitons.map(p=>[+p.x.toFixed(1),+p.y.toFixed(1),+p.z.toFixed(1)]),
+    px:player.position.x, py:player.position.y, pz:player.position.z, yaw,
+    ax:state.lastAnchor.x, ay:state.lastAnchor.y, az:state.lastAnchor.z
+  })); }catch(e){} }
+function loadSave(){ try{ return JSON.parse(localStorage.getItem(SAVE_KEY)); }catch(e){ return null; } }
+function clearSave(){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} }
+
+// =========================================================================
+//  게임 상태
+// =========================================================================
+const state={ running:false, time:0, won:false,
+  stamina:100, hp:100, pstam:100, pitonsLeft:8, food:3, falls:0,
+  sliding:false, slideVel:0, vy:0, grounded:true,
+  pSliding:false, pVy:0,
+  weather:'clear', wTimer:8, gust:0, gustDir:new THREE.Vector3(1,0,0), rockTimer:14,
+  lastAnchor:new THREE.Vector3(), saveTimer:8,
+  online:false, netId:null, partnerId:null, netTimer:0 };
+
+function startGame(opts){
+  opts=opts||{}; CFG=PEAKS[opts.peak]||PEAKS.normal;
+  buildWorld();
+  Sound.start();
+  state.running=true; state.won=false; state.time=opts.resume?opts.resume.time:0;
+  state.stamina=opts.resume?opts.resume.stamina:100; state.hp=opts.resume?opts.resume.hp:100;
+  state.pstam=100; state.pitonsLeft=opts.resume?opts.resume.pitonsLeft:8; state.food=opts.resume?opts.resume.food:3;
+  state.falls=opts.resume?(opts.resume.falls||0):0;
+  state.sliding=false; state.slideVel=0; state.vy=0; state.pSliding=false;
+  state.weather='clear'; state.wTimer=8; state.gust=0; state.rockTimer=14; state.saveTimer=8;
+  state.online=!!opts.online; state.netId=null; state.partnerId=null; state.netTimer=0;
+  remotes.forEach((r)=>{ if(r.mesh) scene.remove(r.mesh); }); remotes.clear();
+  clearPitons();
+
+  // 시작 위치
+  let sx=0, sz=CFG.maxR*0.86;
+  if(opts.resume){ sx=opts.resume.px; sz=opts.resume.pz; }
+  player.position.set(sx,terrainHeight(sx,sz),sz);
+  partner.position.set(sx-6,terrainHeight(sx-6,sz),sz+2);
+  partner.visible=true;
+  state.lastAnchor.copy(opts.resume?new THREE.Vector3(opts.resume.ax,opts.resume.ay,opts.resume.az):player.position);
+  yaw=opts.resume?opts.resume.yaw:Math.PI; pitch=-0.2;
+
+  // 저장된 피톤 복원
+  if(opts.resume && opts.resume.pitons) opts.resume.pitons.forEach(a=>placePiton(new THREE.Vector3(a[0],a[1],a[2])));
+
+  document.getElementById('partnerName').textContent='파트너';
+  document.getElementById('objWho').textContent= state.online?'동료':'파트너';
+  document.getElementById('peakNameTxt').textContent=CFG.name;
+  document.getElementById('start').classList.add('hidden');
+  document.getElementById('end').classList.add('hidden');
+  document.getElementById('hud').classList.remove('hidden');
+  if(!IS_TOUCH) renderer.domElement.requestPointerLock();
+}
+
+// =========================================================================
+//  UI 헬퍼
+// =========================================================================
+const $=id=>document.getElementById(id);
+let toastT=0;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.opacity=1; toastT=2.4; }
+function fmtTime(s){ const m=Math.floor(s/60),ss=Math.floor(s%60); return String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0'); }
+function toggleSound(){ const muted=Sound.toggleMute(); $('soundBtn').textContent=muted?'🔇':'🔊'; }
+
+// =========================================================================
+//  메인 업데이트
+// =========================================================================
+const clock=new THREE.Clock();
+const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),camOffset=new THREE.Vector3();
+
+function update(dt){
+  state.time+=dt;
+  fwd.set(Math.sin(yaw),0,Math.cos(yaw)); right.set(-Math.cos(yaw),0,Math.sin(yaw));
+
+  // 입력 통합
+  let ix=0,iy=0;
+  if(keys['KeyW']||keys['ArrowUp']) iy+=1; if(keys['KeyS']||keys['ArrowDown']) iy-=1;
+  if(keys['KeyD']||keys['ArrowRight']) ix+=1; if(keys['KeyA']||keys['ArrowLeft']) ix-=1;
+  if(touch.mx||touch.my){ ix=touch.mx; iy=touch.my; }
+  move.set(0,0,0); move.addScaledVector(fwd,iy); move.addScaledVector(right,ix);
+  const wantMove=move.lengthSq()>0.0015;
+  const sprint=keys['ShiftLeft']||keys['ShiftRight']||touch.sprint;
+  const resting=(keys['KeyR']||touch.rest)&&!wantMove;
+
+  const dist=player.position.distanceTo(partner.position);
+  const tension=THREE.MathUtils.clamp((dist-ROPE_LEN)/14,0,1);
+  const near=dist<12;
+
+  let speed=9*(sprint?1.7:1);
+  if(state.sliding) speed=0;
+  if(move.lengthSq()>0) move.normalize();
+  if(state.gust>0) move.addScaledVector(state.gustDir,state.gust*0.5);
+
+  const curH=terrainHeight(player.position.x,player.position.z);
+  let nx=player.position.x+move.x*speed*dt, nz=player.position.z+move.z*speed*dt;
+  const newH=terrainHeight(nx,nz), climbGain=newH-curH, sl=slopeMag(nx,nz);
+  let blocked=false;
+  if(wantMove && climbGain>0 && sl>0.55){
+    const cost=(climbGain*(sprint?9:5)+sl*4*dt*10);
+    if(state.stamina<=1) blocked=true; else state.stamina-=cost*(state.gust>0?1.5:1)*0.5;
+  }
+  if(!blocked && !state.sliding){ player.position.x=nx; player.position.z=nz; }
+
+  const pr=Math.hypot(player.position.x,player.position.z);
+  if(pr>CFG.maxR*0.98){ const k=CFG.maxR*0.98/pr; player.position.x*=k; player.position.z*=k; }
+
+  const groundY=terrainHeight(player.position.x,player.position.z);
+  if((keys['Space']||touch.jump) && state.grounded && state.stamina>5 && !state.sliding){ state.vy=8.5; state.grounded=false; state.stamina-=6; Sound.noise(0.08,400,0.12); }
+  state.vy-=22*dt; player.position.y+=state.vy*dt;
+  if(player.position.y<=groundY){ player.position.y=groundY; state.vy=0; state.grounded=true; } else state.grounded=false;
+
+  // 미끄러짐
+  const standSlope=slopeMag(player.position.x,player.position.z);
+  if(!state.sliding && state.stamina<=1 && standSlope>0.7 && state.grounded){ state.sliding=true; state.slideVel=0; toast('⚠ 발이 미끄러진다! E로 구조 가능'); }
+  if(state.sliding){
+    const g=gradient(player.position.x,player.position.z); const dm=Math.hypot(g.gx,g.gz)||1;
+    state.slideVel=Math.min(state.slideVel+16*dt,22);
+    player.position.x+=-g.gx/dm*state.slideVel*dt; player.position.z+=-g.gz/dm*state.slideVel*dt;
+    player.position.y=terrainHeight(player.position.x,player.position.z);
+    state.hp-=state.slideVel*dt*1.4;
+    const flat=slopeMag(player.position.x,player.position.z)<0.45;
+    const onPiton=pitons.some(p=>p.distanceTo(player.position)<4);
+    if(flat||onPiton){ state.sliding=false; state.stamina=Math.max(state.stamina,12); toast(onPiton?'⛏ 피톤이 추락을 멈췄다!':'휴… 완만한 곳에 멈췄다'); Sound.sfx('piton'); }
+    if(dist<ROPE_LEN*0.8){ state.sliding=false; state.slideVel=0; state.stamina=Math.max(state.stamina,18); toast('🤝 파트너가 로프로 잡아줬다!'); Sound.sfx('rescue'); }
+  }
+
+  // 스태미나
+  if(resting) state.stamina+=26*dt; else if(!wantMove && state.grounded) state.stamina+=9*dt;
+  if(near){ state.stamina+=8*dt; state.pstam+=8*dt; }
+  if(tension>0.05 && !resting){ state.stamina-=tension*10*dt; state.pstam-=tension*10*dt; }
+  state.stamina=THREE.MathUtils.clamp(state.stamina,0,100);
+
+  // 행동식 / 피톤 / 구조
+  if(consumeEdge('food','KeyF') && state.food>0 && state.stamina<70){ state.food--; state.stamina=Math.min(100,state.stamina+45); toast('🍫 행동식! (+45, 남은 '+state.food+')'); Sound.sfx('eat'); }
+  if(consumeEdge('piton','KeyQ') && state.pitonsLeft>0 && state.grounded){ state.pitonsLeft--; placePiton(player.position); state.lastAnchor.copy(player.position); toast('⛏ 피톤 설치 — 체크포인트 갱신 (남은 '+state.pitonsLeft+')'); Sound.sfx('piton'); saveGame(); if(state.online) Net.send({t:'event',e:'piton',x:player.position.x,y:player.position.y,z:player.position.z}); }
+  if(consumeEdge('rescue','KeyE')){
+    if(dist>ROPE_LEN*0.6){ const dir=new THREE.Vector3().subVectors(player.position,partner.position).normalize(); if(!state.online) partner.position.addScaledVector(dir,6); toast('🪢 로프를 당겼다'); if(state.online) Net.send({t:'event',e:'rescue'}); }
+  }
+
+  if(wantMove && !state.sliding){ player.rotation.y=THREE.MathUtils.lerp(player.rotation.y,Math.atan2(move.x,move.z),0.2); }
+
+  // 발소리
+  if(wantMove && state.grounded && !state.sliding){ Sound.stepT-=dt; if(Sound.stepT<=0){ Sound.step(); Sound.stepT=sprint?0.28:0.42; } }
+
+  state.hp=THREE.MathUtils.clamp(state.hp,0,100);
+  if(state.hp<=0) respawnOrFail();
+
+  updatePartner(dt,dist);
+  maintainRemoteMeshes();
+  // 팔다리 걷기 애니메이션
+  stepClimber(player, wantMove && state.grounded && !state.sliding, state.time);
+  stepClimber(partner, !!partner.userData.moving, state.time);
+  remotes.forEach((r,id)=>{ if(id!==state.partnerId && r.mesh) stepClimber(r.mesh, r.moving, state.time); });
+  updateWeather(dt);
+  updateRockfalls(dt);
+  updateSnow(dt);
+  Sound.setWind(state.gust*0.3);
+
+  cloth.rotation.z=Math.sin(state.time*4)*0.12; cloth.position.x=2.5+Math.sin(state.time*3)*0.2;
+
+  const aPt=player.position.clone(); aPt.y+=1.0; const bPt=partner.position.clone(); bPt.y+=1.0;
+  updateRope(aPt,bPt,tension);
+
+  // 카메라
+  camOffset.set(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(9);
+  const desired=player.position.clone().add(camOffset); desired.y+=4.5;
+  const camGround=terrainHeight(desired.x,desired.z)+2.5; if(desired.y<camGround) desired.y=camGround;
+  camera.position.lerp(desired,0.18);
+  const look=player.position.clone(); look.y+=2.2; camera.lookAt(look);
+  if(state.gust>0) camera.position.x+=Math.sin(state.time*30)*state.gust*0.15;
+  sun.position.set(player.position.x+180,280,player.position.z+120); sunTarget.position.copy(player.position);
+
+  // 네트워크 송신
+  if(state.online){ state.netTimer-=dt; if(state.netTimer<=0){ state.netTimer=0.08;
+    Net.send({t:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),z:+player.position.z.toFixed(2),ry:+player.rotation.y.toFixed(2),st:Math.round(state.stamina),hp:Math.round(state.hp),sl:state.sliding?1:0,mv:wantMove?1:0}); } }
+
+  // 세이브
+  if(!state.online){ state.saveTimer-=dt; if(state.saveTimer<=0){ state.saveTimer=8; saveGame(); } }
+
+  // 승리
+  const dSummit=Math.hypot(player.position.x-SUMMIT.x,player.position.z-SUMMIT.z);
+  const partnerAtSummit = dist<ROPE_LEN; // 파트너가 로프 범위(=정상 부근 함께)
+  if(dSummit<8 && player.position.y>CFG.peakH*0.82 && !state.won){
+    if(partnerAtSummit){ if(state.online) Net.send({t:'event',e:'win'}); endGame(true); }
+    else { $('ropeWarn').textContent='🏁 파트너와 함께 정상에 서야 합니다!'; $('ropeWarn').style.opacity=1; }
+  }
+
+  updateHUD(dist,tension,dSummit,partnerAtSummit);
+}
+
+// 추락 → 체크포인트 재시작 (실패 대신 친화적 리스폰)
+function respawnOrFail(){
+  state.falls++;
+  const a=state.lastAnchor;
+  player.position.set(a.x,terrainHeight(a.x,a.z),a.z);
+  state.hp=60; state.stamina=35; state.sliding=false; state.slideVel=0; state.vy=0;
+  toast('💫 추락! 체크포인트에서 재시작 ('+state.falls+'회)'); Sound.sfx('hit');
+}
+
+// ---------- 파트너 (AI 또는 네트워크) ----------
+const pTmp=new THREE.Vector3();
+function updatePartner(dt,dist){
+  // 온라인 파트너: 네트워크 위치로 보간
+  if(state.online && state.partnerId && remotes.has(state.partnerId)){
+    const r=remotes.get(state.partnerId);
+    partner.position.lerp(r.pos,0.25); partner.position.y=terrainHeight(partner.position.x,partner.position.z);
+    partner.rotation.y=r.rot; state.pstam=r.stam; state.pSliding=r.sliding; partner.visible=true; partner.userData.moving=r.moving;
+    return;
+  }
+  if(state.online && !state.partnerId){ partner.visible=false; partner.userData.moving=false; return; } // 아직 동료 없음
+
+  // ---- AI ----
+  partner.visible=true;
+  let target;
+  if(state.sliding && dist<ROPE_LEN*1.3) target=player.position;
+  else if(dist>ROPE_LEN*0.85) target=player.position;
+  else { const ts=new THREE.Vector3(SUMMIT.x-player.position.x,0,SUMMIT.z-player.position.z); if(ts.lengthSq()>1) ts.normalize();
+    target=player.position.clone().add(new THREE.Vector3(-ts.z,0,ts.x).multiplyScalar(4)); }
+  pTmp.set(target.x-partner.position.x,0,target.z-partner.position.z);
+  const d=pTmp.length();
+  partner.userData.moving=d>1.5;
+  if(d>1.5){ pTmp.normalize();
+    const curH=terrainHeight(partner.position.x,partner.position.z);
+    let nx=partner.position.x+pTmp.x*8.5*dt, nz=partner.position.z+pTmp.z*8.5*dt;
+    const nh=terrainHeight(nx,nz),gain=nh-curH,sl=slopeMag(nx,nz); let pb=false;
+    if(gain>0&&sl>0.55){ if(state.pstam<=1) pb=true; else state.pstam-=gain*4*0.5; }
+    if(!pb){ partner.position.x=nx; partner.position.z=nz; }
+    partner.rotation.y=THREE.MathUtils.lerp(partner.rotation.y,Math.atan2(pTmp.x,pTmp.z),0.2);
+  } else state.pstam+=12*dt;
+  partner.position.y=terrainHeight(partner.position.x,partner.position.z);
+  const psl=slopeMag(partner.position.x,partner.position.z);
+  if(state.pstam<=1&&psl>0.75) state.pSliding=true;
+  if(state.pSliding){ const g=gradient(partner.position.x,partner.position.z),m=Math.hypot(g.gx,g.gz)||1;
+    partner.position.x+=-g.gx/m*6*dt; partner.position.z+=-g.gz/m*6*dt; partner.position.y=terrainHeight(partner.position.x,partner.position.z);
+    if(dist<ROPE_LEN*0.8){ state.pSliding=false; state.pstam=15; } if(slopeMag(partner.position.x,partner.position.z)<0.45){ state.pSliding=false; state.pstam=12; } }
+  state.pstam=THREE.MathUtils.clamp(state.pstam,0,100);
+}
+
+// ---------- 날씨 ----------
+function updateWeather(dt){
+  state.wTimer-=dt; if(state.gust>0) state.gust=Math.max(0,state.gust-dt*0.8);
+  if(state.wTimer<=0){ const alt=player.position.y,r=Math.random();
+    if(alt>CFG.snowline && r<CFG.blizzardP){ state.weather='blizzard'; state.wTimer=10+Math.random()*8; state.gust=1.4; state.gustDir.set(Math.random()-0.5,0,Math.random()-0.5).normalize(); toast('❄ 눈보라! 돌풍을 버티며 올라요'); }
+    else if(r<0.45){ state.weather='wind'; state.wTimer=7+Math.random()*6; state.gust=1.0; state.gustDir.set(Math.random()-0.5,0,Math.random()-0.5).normalize(); toast('🌬 돌풍 주의!'); }
+    else { state.weather='clear'; state.wTimer=8+Math.random()*7; } }
+  const wantSnow=(state.weather==='blizzard')||player.position.y>CFG.snowline;
+  snow.material.opacity=THREE.MathUtils.lerp(snow.material.opacity,wantSnow?0.85:0,0.05);
+  scene.fog.near=THREE.MathUtils.lerp(scene.fog.near,state.weather==='blizzard'?60:220,0.02);
+  scene.fog.far =THREE.MathUtils.lerp(scene.fog.far, state.weather==='blizzard'?260:520,0.02);
+}
+function updateSnow(dt){ const p=snowGeo.attributes.position.array;
+  for(let i=0;i<SNOW_N;i++){ p[i*3+1]-=snowVel[i]*dt; p[i*3]+=state.gust*state.gustDir.x*8*dt+Math.sin(state.time+i)*0.02; p[i*3+2]+=state.gust*state.gustDir.z*8*dt;
+    if(p[i*3+1]<player.position.y-20){ p[i*3]=player.position.x+(Math.random()-0.5)*200; p[i*3+1]=player.position.y+120+Math.random()*40; p[i*3+2]=player.position.z+(Math.random()-0.5)*200; } }
+  snowGeo.attributes.position.needsUpdate=true; }
+
+// ---------- 낙석 ----------
+function spawnRockfall(){ const ts=new THREE.Vector3(SUMMIT.x-player.position.x,0,SUMMIT.z-player.position.z); if(ts.lengthSq()<1) return; ts.normalize();
+  const s=player.position.clone().addScaledVector(ts,35+Math.random()*25); s.x+=(Math.random()-0.5)*20; s.z+=(Math.random()-0.5)*20; s.y=terrainHeight(s.x,s.z)+2;
+  const m=new THREE.Mesh(fallGeo,fallMat); const sc=0.7+Math.random()*1.3; m.scale.setScalar(sc); m.castShadow=true; m.position.copy(s); scene.add(m);
+  rockfalls.push({mesh:m,vel:new THREE.Vector3(),life:9,r:sc*1.4}); }
+function updateRockfalls(dt){
+  state.rockTimer-=dt;
+  if(state.rockTimer<=0 && player.position.y>40){ const n=state.weather==='blizzard'?2:1; for(let i=0;i<n;i++) spawnRockfall(); state.rockTimer=(state.weather==='clear'?CFG.rockBase:CFG.rockBase*0.6)+Math.random()*6; toast('⚠ 낙석! 옆으로 피해요'); Sound.sfx('rock'); }
+  for(let i=rockfalls.length-1;i>=0;i--){ const rk=rockfalls[i]; const g=gradient(rk.mesh.position.x,rk.mesh.position.z);
+    rk.vel.x+=-g.gx*30*dt; rk.vel.z+=-g.gz*30*dt; rk.vel.multiplyScalar(0.99);
+    rk.mesh.position.x+=rk.vel.x*dt; rk.mesh.position.z+=rk.vel.z*dt; rk.mesh.position.y=terrainHeight(rk.mesh.position.x,rk.mesh.position.z)+rk.r*0.6;
+    rk.mesh.rotation.x+=rk.vel.length()*dt*0.3; rk.mesh.rotation.z+=rk.vel.length()*dt*0.2; rk.life-=dt;
+    if(rk.mesh.position.distanceTo(player.position)<rk.r+1.0){ state.hp-=18; state.stamina-=15; rk.life=0; toast('💥 낙석에 맞았다!'); Sound.sfx('hit'); }
+    const pr=Math.hypot(rk.mesh.position.x,rk.mesh.position.z);
+    if(rk.life<=0||pr>CFG.maxR){ scene.remove(rk.mesh); rockfalls.splice(i,1); } }
+}
+
+// ---------- HUD ----------
+function updateHUD(dist,tension,dSummit,partnerAtSummit){
+  $('stamBar').style.width=state.stamina+'%'; $('hpBar').style.width=state.hp+'%'; $('pstamBar').style.width=state.pstam+'%';
+  $('stamTxt').textContent=Math.round(state.stamina); $('hpTxt').textContent=Math.round(state.hp); $('pstamTxt').textContent=Math.round(state.pstam);
+  $('pitonTxt').textContent=state.pitonsLeft; $('foodTxt').textContent=state.food;
+  $('altTxt').textContent=Math.max(0,Math.round(player.position.y)); $('toGo').textContent=Math.max(0,Math.round(CFG.peakH-player.position.y));
+  $('timeTxt').textContent=fmtTime(state.time);
+  $('weatherTxt').textContent={clear:'☀ 맑음',wind:'🌬 돌풍',blizzard:'❄ 눈보라'}[state.weather];
+  let ps= state.pSliding?'⚠ 미끄러지는 중!':(dist<12?'🤝 곁에 동행':'동행 중');
+  if(state.online && !state.partnerId) ps='⏳ 동료 기다리는 중';
+  $('partnerState').textContent=ps;
+  if(tension>0.3){ $('ropeWarn').textContent='⚠ 로프가 팽팽합니다 — 파트너에게 가까이!'; $('ropeWarn').style.opacity=1; }
+  else if(!(dSummit<8 && player.position.y>CFG.peakH*0.82 && !partnerAtSummit)) $('ropeWarn').style.opacity=0;
+  if(toastT>0){ toastT-=0.016; if(toastT<=0) $('toast').style.opacity=0; }
+}
+
+// ---------- 종료 / 메뉴 ----------
+function endGame(win){
+  state.running=false; state.won=win; if(!IS_TOUCH) document.exitPointerLock();
+  $('hud').classList.add('hidden'); $('end').classList.remove('hidden');
+  if(win){ clearSave(); Sound.sfx('win');
+    $('endTitle').textContent='🏔 '+CFG.name+' 정복! 함께 해냈다!';
+    $('endStats').innerHTML=`등반 시간 <b>${fmtTime(state.time)}</b><br>최종 고도 <b>${Math.round(player.position.y)}m</b> / ${CFG.peakH}m<br>설치한 피톤 <b>${8-state.pitonsLeft}</b>개 · 추락 <b>${state.falls}</b>회<br>남은 체력 <b>${Math.round(state.hp)}</b> · 스태미나 <b>${Math.round(state.stamina)}</b>`;
+  } else { Sound.sfx('lose');
+    $('endTitle').textContent='⛑ 등반 중단';
+    $('endStats').innerHTML=`도달 고도 <b>${Math.round(player.position.y)}m</b> / ${CFG.peakH}m<br>버틴 시간 <b>${fmtTime(state.time)}</b>`; }
+}
+function openMenu(){ saveGame(); state.running=false; if(!IS_TOUCH) document.exitPointerLock(); $('hud').classList.add('hidden'); refreshResume(); $('start').classList.remove('hidden'); }
+
+// ---------- 루프 ----------
+function loop(){ requestAnimationFrame(loop); const dt=Math.min(clock.getDelta(),0.05); if(state.running) update(dt); renderer.render(scene,camera); }
+
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+addEventListener('beforeunload',()=>{ saveGame(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) saveGame(); });
+
+// =========================================================================
+//  시작 화면 UI 와이어링
+// =========================================================================
+let selPeak='normal', selMode='solo';
+function buildPeakButtons(){ const row=$('peakRow'); row.innerHTML='';
+  Object.values(PEAKS).forEach(p=>{ const b=document.createElement('div'); b.className='peakBtn'+(p.key===selPeak?' sel':''); b.dataset.peak=p.key;
+    b.innerHTML=`<div class="pn">${p.name}</div><div class="pd">난이도: ${p.diff}</div><div class="pmeta">정상 ${p.peakH}m · 눈보라 ${Math.round(p.blizzardP*100)}%</div>`;
+    b.addEventListener('click',()=>{ selPeak=p.key; Sound.sfx('ui'); buildPeakButtons(); }); row.appendChild(b); }); }
+buildPeakButtons();
+
+document.querySelectorAll('.modeBtn').forEach(b=>b.addEventListener('click',()=>{
+  selMode=b.dataset.mode; Sound.sfx('ui');
+  document.querySelectorAll('.modeBtn').forEach(x=>x.classList.toggle('sel',x===b));
+  $('onlineFields').classList.toggle('on',selMode==='online');
+}));
+
+function refreshResume(){ const s=loadSave(); const btn=$('resumeBtn');
+  if(s){ btn.style.display='inline-block'; const pk=PEAKS[s.peak]||PEAKS.normal; btn.textContent=`이어서 등반 ↺ (${pk.name} ${Math.round(s.py)}m)`; }
+  else btn.style.display='none'; }
+refreshResume();
+
+$('startBtn').addEventListener('click',()=>{
+  Sound.init();
+  if(selMode==='online'){
+    const url=$('serverInput').value.trim(), room=$('roomInput').value.trim()||'PEAK', name=$('nameInput').value.trim()||'등반가';
+    $('netStatus').textContent='🔌 서버에 연결 중...';
+    Net.connect(url,room,name,selPeak,(ok,err,welcome)=>{
+      if(ok){ const peak=(welcome&&welcome.peak)||selPeak; $('netStatus').textContent='✅ 연결됨! 방: '+room; startGame({peak,online:true}); }
+      else { $('netStatus').textContent='❌ '+err+' — 싱글(AI)로 시작하려면 모드를 바꾸세요'; }
+    });
+  } else { startGame({peak:selPeak,online:false}); }
+});
+$('resumeBtn').addEventListener('click',()=>{ Sound.init(); const s=loadSave(); if(s) startGame({peak:s.peak,resume:s}); });
+$('againBtn').addEventListener('click',()=>{ refreshResume(); $('end').classList.add('hidden'); $('start').classList.remove('hidden'); });
+$('soundBtn').addEventListener('click',toggleSound);
+$('menuBtn').addEventListener('click',openMenu);
+
+setupTouch();
+buildWorld(); // 인트로 배경용
+
+// 인트로 카메라
+let introA=0;
+(function intro(){ requestAnimationFrame(intro); if(!state.running){ introA+=0.0015; camera.position.set(Math.sin(introA)*280,140,Math.cos(introA)*280); camera.lookAt(0,70,0); } })();
+loop();
+
+// 디버그 노출 (#debug)
+if(location.hash.indexOf('debug')>=0){ Object.assign(window,{__state:state,__player:player,__partner:partner,__camera:camera,__renderer:renderer,__scene:scene,__Net:Net,__remotes:remotes,__startGame:startGame,__PEAKS:PEAKS,__buildWorld:buildWorld,__saveGame:saveGame,__loadSave:loadSave,__touch:touch,__touchEdge:touchEdge}); }
+</script>
+</body>
+</html>
