@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 폰 내장 마이크 캡처 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- 글래스(A2DP/HFP) 라우팅 조회·전환에 필요 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!--
+      INTERNET 권한이 없다.
+      M0는 순수 오디오 경로/디스플레이 측정이고 외부 API를 하나도 안 부른다.
+      권한이 없다는 사실 자체가 "측정 중 오디오가 밖으로 나갈 수 없다"는 보증이다.
+      M1에서 CLOVA STT를 붙일 때 추가하고, 그때 이 주석을 갱신할 것.
+    -->
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.GlassInterpreter">
+
+        <!--
+          DAT가 앱을 식별하는 값. Developer Center에 등록한 ID와 일치해야 한다.
+          키 이름은 'mwdat' 다 ('dat' 아님) — README 확인분.
+        -->
+        <meta-data
+            android:name="com.meta.wearable.mwdat.APPLICATION_ID"
+            android:value="@string/dat_application_id" />
+
+        <meta-data
+            android:name="com.meta.wearable.mwdat.ANALYTICS_OPT_OUT"
+            android:value="true" />
+        <meta-data
+            android:name="com.meta.wearable.mwdat.CRASH_REPORTING_OPT_OUT"
+            android:value="true" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+</manifest>

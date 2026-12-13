@@ -1,0 +1,10 @@
+# 이 파일을 local.properties 로 복사해서 값을 채운다. local.properties 는 커밋되지 않는다.
+
+# Android SDK 경로 (Android Studio가 보통 자동으로 넣는다)
+sdk.dir=C\:\Users\<you>\AppData\Local\Android\Sdk
+
+# GitHub PAT(classic), read:packages 스코프. DAT 아티팩트 다운로드에 필요.
+github_token=ghp_xxxxxxxxxxxxxxxxxxxx
+
+# Meta Developer Center에 등록한 DAT 앱 ID.
+dat_application_id=000000000000000
