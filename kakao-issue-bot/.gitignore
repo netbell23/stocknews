@@ -1,0 +1,5 @@
+# 비밀 값이 들어가는 설정/상태 파일은 절대 커밋하지 않는다 (이 repo는 Public)
+config.json
+state.json
+__pycache__/
+*.pyc

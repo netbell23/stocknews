@@ -1,0 +1,12 @@
+{
+  "rooms": [],
+  "command": "/정리",
+  "poll_interval_sec": 3,
+  "lookback_lines": 200,
+  "max_context_chars": 6000,
+  "reply_chunk_chars": 900,
+  "anthropic_model": "claude-haiku-4-5",
+  "effort": "",
+  "bot_prefix": "🧷 [이슈 정리]",
+  "system_hint": ""
+}
