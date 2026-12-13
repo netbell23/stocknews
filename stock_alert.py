@@ -377,6 +377,10 @@ if __name__ == "__main__":
                 f.write(_today_kst)
     else:
         print("✗ 전송 실패 — 토큰/권한 설정을 확인하세요")
-        # Actions 에서는 전송 실패해도 페이지 배포는 진행되도록 종료코드 0
-        if not in_actions:
+        # Actions 에서는 전송 실패해도 페이지 배포는 진행되도록 종료코드 0.
+        # 대신 플래그 파일을 남겨 워크플로 마지막 스텝이 실행을 '실패'로 표시(이메일 알림)하게 한다.
+        if in_actions:
+            with open(os.path.join(BASE_DIR, "send_failed.flag"), "w", encoding="utf-8") as f:
+                f.write(f"{_today_kst} 카카오톡 전송 실패 (토큰 만료/권한 확인)\n")
+        else:
             raise SystemExit(1)

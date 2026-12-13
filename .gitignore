@@ -9,6 +9,9 @@ diag_marker.txt
 token.txt
 .env
 
+# 로컬 전용 (사용자 경로 포함 — 공개 금지)
+renew_token.bat
+
 # Claude Code 로컬 설정
 .claude/
 
@@ -17,3 +20,18 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# glass-coder (토큰·인증서·감사로그는 로컬 전용)
+glass-coder/config.json
+glass-coder/certs/
+glass-coder/logs/
+
+# glass-coder 안드로이드 앱 (빌드 산출물·로컬 SDK 경로)
+glass-coder/android/.gradle/
+glass-coder/android/build/
+glass-coder/android/app/build/
+glass-coder/android/local.properties
+glass-coder/android/.kotlin/
+
+# 워크플로 실행 중 생성되는 전송 실패 플래그
+send_failed.flag

@@ -72,6 +72,24 @@ jobs:
             git push
           fi
 
+      # GitHub 는 저장소 활동이 60일 없으면 예약 실행을 자동 비활성화한다.
+      # 마지막 커밋이 45일 넘었으면 빈 커밋으로 활동을 남겨 비활성화를 막는다.
+      - name: Keepalive (prevent schedule auto-disable)
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        run: |
+          git pull --ff-only -q || true
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          days=$(( (now - last) / 86400 ))
+          echo "마지막 커밋 후 ${days}일"
+          if [ "$days" -ge 45 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "keepalive: 예약 실행 유지"
+            git push
+          fi
+
       - name: Copy 두마음 산악회 app into docs
         run: |
           rm -rf docs/hiking-app
@@ -92,4 +110,22 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+
+      # 배포 API 일시 오류(아티팩트 조회 실패 등) 시 30초 뒤 1회 재시도
+      - name: Wait before retry
+        if: ${{ steps.deploy.outcome == 'failure' }}
+        run: sleep 30
+
+      - name: Retry deploy
+        if: ${{ steps.deploy.outcome == 'failure' }}
+        uses: actions/deploy-pages@v4
+
+      # 카톡 전송 실패(토큰 만료 등)는 마지막에 실행을 '실패'로 표시 → GitHub 가 이메일로 알림
+      - name: Fail if Kakao send failed
+        if: ${{ hashFiles('send_failed.flag') != '' }}
+        run: |
+          echo "::error::카카오톡 전송 실패 — 토큰 만료 가능성. renew_token.bat 으로 갱신 후 Secret 업데이트 필요"
+          cat send_failed.flag
+          exit 1
