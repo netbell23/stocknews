@@ -1,0 +1,15 @@
+# 비밀·런타임 데이터 (DB, 업로드, 생성 문서, master.key)
+.env
+backend/.env
+backend/data/
+backups/
+# 환경
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# 프런트엔드
+frontend/node_modules/
+frontend/.next/
+backend/data-demo/
+backend/data-mock-check/
