@@ -1,0 +1,17 @@
+{
+  "name": "테일 파이터 — 꼬리 무기 슈팅",
+  "short_name": "테일파이터",
+  "description": "꼬리에 달린 아이템에 따라 무기가 바뀌는 제비우스 스타일 종스크롤 슈팅 게임",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#05060f",
+  "theme_color": "#05060f",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
