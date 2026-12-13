@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>문어 디펜스 — 맵 에디터</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0; height: 100%; font-family: ui-monospace, monospace;
+        background: radial-gradient(circle at 50% 0%, #0a3a4a 0%, #02141f 60%, #010a12 100%);
+        color: #cfe8ff;
+      }
+      #app { display: flex; gap: 14px; padding: 14px; height: 100vh; }
+      #stage { flex: 0 0 auto; }
+      #cv {
+        display: block; background: #02101c; border: 1px solid #1f5566; border-radius: 6px;
+        max-width: 100%; max-height: calc(100vh - 60px); cursor: crosshair;
+        box-shadow: 0 0 40px rgba(0,0,0,.6);
+      }
+      #hint { margin-top: 8px; font-size: 12px; color: #6b86a0; line-height: 1.6; }
+      #panel {
+        flex: 1 1 320px; min-width: 300px; max-width: 420px; overflow-y: auto;
+        background: #0a1626cc; border: 1px solid #21384f; border-radius: 8px; padding: 14px;
+      }
+      h1 { font-size: 16px; margin: 0 0 4px; color: #7fe0ff; }
+      h2 { font-size: 12px; margin: 16px 0 6px; color: #8fb3cc; text-transform: uppercase; letter-spacing: .05em; }
+      .sub { font-size: 11px; color: #6b86a0; margin: 0 0 8px; }
+      button {
+        font-family: inherit; font-size: 12px; padding: 7px 10px; margin: 3px 4px 3px 0;
+        background: #15314a; color: #cfe8ff; border: 1px solid #2f5e7e; border-radius: 5px; cursor: pointer;
+      }
+      button:hover { background: #1f4a6a; }
+      button.primary { background: #1d6f5a; border-color: #2fae86; color: #eafff5; }
+      button.danger { background: #5a1f2e; border-color: #a23b52; }
+      button.small { padding: 4px 7px; font-size: 11px; }
+      input[type=text] {
+        font-family: inherit; font-size: 12px; padding: 6px 8px; width: 100%;
+        background: #08131f; color: #cfe8ff; border: 1px solid #2f5e7e; border-radius: 5px;
+      }
+      textarea {
+        font-family: ui-monospace, monospace; font-size: 11px; width: 100%; height: 150px;
+        background: #08131f; color: #9fe0c0; border: 1px solid #2f5e7e; border-radius: 5px; padding: 8px; resize: vertical;
+      }
+      label.row { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 6px 0; }
+      .maps { list-style: none; padding: 0; margin: 6px 0; }
+      .maps li { display: flex; align-items: center; gap: 4px; padding: 5px 6px; border: 1px solid #21384f; border-radius: 5px; margin-bottom: 5px; font-size: 12px; }
+      .maps li .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .maps li.active { border-color: #2fae86; background: #11332a; }
+      .tag { font-size: 10px; color: #2fae86; }
+      .muted { color: #6b86a0; }
+      a.game-link { color: #7fe0ff; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage">
+        <canvas id="cv"></canvas>
+        <div id="hint">
+          <b>빈 곳 클릭</b> = 경로 점 추가(끝=코어) · <b>점 드래그</b> = 이동 · <b>점 클릭 후 Del</b> = 삭제 · <b>선 더블클릭</b> = 점 삽입<br />
+          첫 점 = 진입구(초록) · 마지막 점 = 코어(청록) · 빨간 영역 = 타워 배치 금지(경로 주변)
+        </div>
+      </div>
+      <div id="panel">
+        <h1>🐙 맵 에디터</h1>
+        <p class="sub">크리프가 지나는 경로를 디자인합니다. 저장 후 <b>적용</b>하면 게임이 그 맵으로 시작합니다.</p>
+
+        <h2>편집</h2>
+        <button id="btnDelete" class="small danger">선택 점 삭제</button>
+        <button id="btnClear" class="small">전체 지우기</button>
+        <button id="btnLoadConfig" class="small">기본 경로 불러오기</button>
+        <label class="row"><input type="checkbox" id="snap" checked /> 격자 스냅(20px)</label>
+
+        <h2>맵 저장 / 적용</h2>
+        <input type="text" id="mapName" placeholder="맵 이름 (예: 나선 협곡)" />
+        <div>
+          <button id="btnSave" class="primary small">현재 맵 저장</button>
+          <button id="btnUseDefault" class="small">기본 맵으로 게임 실행</button>
+        </div>
+        <p class="sub" id="activeInfo"></p>
+        <ul class="maps" id="mapList"></ul>
+
+        <h2>config.js 스니펫</h2>
+        <p class="sub">아래를 복사해 <code>src/config.js</code>의 <code>path:</code> 에 붙여넣으면 영구 적용됩니다.</p>
+        <textarea id="exportBox" readonly></textarea>
+        <button id="btnCopy" class="small">복사</button>
+        <button id="btnDownload" class="small">map.json 다운로드</button>
+
+        <h2>가져오기</h2>
+        <p class="sub">JSON 배열 또는 config 스니펫을 붙여넣고 불러오기.</p>
+        <textarea id="importBox" placeholder='[ { "x": 0.0, "y": 0.18 }, ... ]'></textarea>
+        <button id="btnImport" class="small">불러오기</button>
+
+        <h2 style="margin-top:18px">실행</h2>
+        <a class="game-link" href="/index.html">▶ 게임 열기 (저장·적용 후 새로고침)</a>
+      </div>
+    </div>
+    <script type="module" src="/src/editor.js"></script>
+  </body>
+</html>

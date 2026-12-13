@@ -1,0 +1,18 @@
+{
+  "name": "octopus-defense",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "탄막 × 디펜스 하이브리드 — 문어 디펜스",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "phaser": "^3.80.1"
+  },
+  "devDependencies": {
+    "vite": "^5.4.10"
+  }
+}
