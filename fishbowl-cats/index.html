@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>어항 속 고양이들 🫧</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
+<link rel="stylesheet" href="style.css?v=6">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="dragBar" title="드래그해서 옮기기"></div>
+
+<!-- 상단 HUD -->
+<div id="hud">
+  <div class="hud-left">
+    <div class="wallets">
+      <div class="stat sparkle" title="별모래 (거품을 터뜨려 모아요)">✨ <span id="sandCount">0</span></div>
+      <div class="stat gem" title="꿈눈물 보석 (행복한 고양이가 잠결에 흘려요)">💎 <span id="gemCount">0</span></div>
+    </div>
+    <div class="bars">
+      <div class="bar" title="배고픔"><span class="bar-icon">🍙</span><div class="bar-track"><div id="hungerBar" class="bar-fill hunger"></div></div></div>
+      <div class="bar" title="행복"><span class="bar-icon">💗</span><div class="bar-track"><div id="happyBar" class="bar-fill happy"></div></div></div>
+    </div>
+  </div>
+  <div class="hud-right">
+    <button id="muteBtn" class="icon-btn" title="소리 켜기/끄기">🔊</button>
+    <button id="questBtn" class="icon-btn" title="오늘의 퀘스트">📜</button>
+    <button id="shopBtn" class="icon-btn" title="조개 상점">🐚</button>
+    <button id="closeBtn" class="icon-btn" title="닫기">✖</button>
+  </div>
+</div>
+
+<!-- 하단 버튼 -->
+<div id="bottomBar">
+  <button id="feedBtn" class="round-btn">🍪 밥주기</button>
+</div>
+
+<!-- 상점 패널 -->
+<div id="shopPanel" class="hidden">
+  <div class="shop-head">
+    <div class="shop-title">🐚 조개 상점</div>
+    <div id="glowLevel" class="glow-level">🌙 반짝임 Lv.1</div>
+    <button id="shopClose" class="icon-btn">✖</button>
+  </div>
+  <div class="shop-tabs">
+    <button class="tab active" data-tab="friends">🐱 친구</button>
+    <button class="tab" data-tab="decos">🪸 꾸미기</button>
+    <button class="tab" data-tab="gems">💎 보석</button>
+  </div>
+  <div id="shopList" class="shop-list"></div>
+</div>
+
+<!-- 데일리 퀘스트 패널 -->
+<div id="questPanel" class="hidden">
+  <div class="shop-head">
+    <div class="shop-title">📜 오늘의 퀘스트</div>
+    <button id="questClose" class="icon-btn">✖</button>
+  </div>
+  <div id="questList" class="quest-list"></div>
+  <div id="questAll" class="quest-all"></div>
+</div>
+
+<!-- 아침 브리핑 모달 -->
+<div id="briefModal" class="hidden">
+  <div class="brief-card">
+    <div class="brief-title">🌅 아침 브리핑</div>
+    <ul id="briefLog"></ul>
+    <div id="briefGems" class="brief-gems"></div>
+    <button id="briefClose" class="round-btn">좋은 아침이다냥! ☀️</button>
+  </div>
+</div>
+
+<!-- 토스트 메시지 -->
+<div id="toast" class="hidden"></div>
+
+<script src="game.js?v=7"></script>
+</body>
+</html>
