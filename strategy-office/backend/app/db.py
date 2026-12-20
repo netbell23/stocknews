@@ -42,7 +42,29 @@ def init_engine(url: str) -> Engine:
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, future=True)
     from . import models  # noqa: F401  (테이블 등록)
     Base.metadata.create_all(_engine)
+    _add_missing_columns(_engine)
     return _engine
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """가벼운 스키마 진화: 모델에 새로 생긴 컬럼을 기존 테이블에 추가한다(삭제·변경은 하지 않음).
+    create_all 은 이미 있는 테이블을 건드리지 않아 업그레이드 시 컬럼 누락 오류가 나는 것을 막는다."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        have = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name in have or col.primary_key:
+                continue
+            ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile(engine.dialect)}'
+            default = col.default.arg if col.default is not None and not callable(col.default.arg) else None
+            if default is not None:
+                lit = f"'{default}'" if isinstance(default, str) else str(int(default) if isinstance(default, bool) else default)
+                ddl += f" DEFAULT {lit}"
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
 
 
 def get_engine() -> Engine:

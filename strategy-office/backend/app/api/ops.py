@@ -195,6 +195,8 @@ class SettingsIn(BaseModel):
     research: dict | None = None
     embedding: dict | None = None
     ui: dict | None = None
+    kakao: dict | None = None
+    backup: dict | None = None
 
 
 class KeyIn(BaseModel):

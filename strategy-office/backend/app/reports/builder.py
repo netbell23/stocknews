@@ -222,7 +222,7 @@ def generate_report(db: Session, *, project_id: int | None, topic: str, do_resea
             db.commit()
         runs.finish(db, run, output=md[:4000], output_json={"report_id": rep.id, "document_id": gen.id,
                                                             "unsupported_claims": unsupported})
-        notify(db, f"보고서 생성 완료: {rep.title}", f"근거 미확인 {unsupported}건", link=f"/reports/{rep.id}")
+        notify(db, f"보고서 생성 완료: {rep.title}", f"근거 미확인 {unsupported}건", link=f"/reports?id={rep.id}")
         return rep
     except Exception as e:
         runs.finish(db, run, status="failed", error=str(e))

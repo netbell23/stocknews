@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from .api import auth, documents, memory, ops, projects, work
+from .api import auth, documents, kakao, memory, ops, projects, work
 from .config import settings
 from .db import get_engine, session_scope
 from .seed import ensure_seed
@@ -40,5 +40,5 @@ def health():
     return {"ok": True, "force_mock": settings.force_mock}
 
 
-for r in (auth.router, projects.router, documents.router, memory.router, work.router, ops.router):
+for r in (auth.router, projects.router, documents.router, memory.router, work.router, ops.router, kakao.router):
     app.include_router(r)

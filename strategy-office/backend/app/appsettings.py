@@ -41,6 +41,18 @@ DEFAULTS: dict[str, Any] = {
     },
     "embedding": {"provider": "local", "model": "local-hash-v1"},
     "ui": {"theme": "light"},
+    # 카카오톡: 보내기 = 공식 '나에게 보내기', 받기 = PC 카카오톡 '나와의 채팅' 창 자동화(kakao_bridge)
+    "kakao": {
+        "enabled": False,
+        "events": {"approval": True, "briefing": True, "review": True, "report": True, "run": True,
+                   "job_failed": True, "analysis": False},
+        "daily_limit": 40,      # 하루 최대 발송 메시지 수 (카카오 일간 쿼터 안쪽)
+        "chunk_chars": 200,     # 텍스트 템플릿 표시 한도
+        "max_chunks": 4,
+        "link_base": "http://localhost:3010",
+        "bridge": {"enabled": False, "room_title": "", "sender": "", "prefix": "/", "poll_sec": 8, "idle_sec": 20},
+    },
+    "backup": {"enabled": True, "hour": 3, "keep": 14},
 }
 
 PROVIDERS = ["anthropic", "openai", "gemini"]

@@ -26,7 +26,8 @@ PLAN_SCHEMA = """{
 }"""
 
 
-def chat(db: Session, *, conversation_id: int | None, message: str, project_id: int | None) -> dict:
+def chat(db: Session, *, conversation_id: int | None, message: str, project_id: int | None,
+         reply_hint: str | None = None) -> dict:
     conv = db.get(Conversation, conversation_id) if conversation_id else None
     if conv is None:
         conv = Conversation(project_id=project_id, title=message[:60])
@@ -45,7 +46,8 @@ def chat(db: Session, *, conversation_id: int | None, message: str, project_id: 
         user_content = f"[참고 자료 — 필요한 것만 인용하고 인용 시 R번호를 표시]\n{ctx.text}\n\n[요청]\n{message}"
     msgs.append({"role": "user", "content": user_content})
     extra = ("답변은 결론 먼저, 근거는 R번호로 인용, 마지막에 '다음 행동'을 제안한다. 복합 업무라면 '작업 계획 수립'을 권한다."
-             + (f"\n보안등급 상한 때문에 제외된 자료 {ctx.excluded_by_level}건이 있다." if ctx.excluded_by_level else ""))
+             + (f"\n보안등급 상한 때문에 제외된 자료 {ctx.excluded_by_level}건이 있다." if ctx.excluded_by_level else "")
+             + (f"\n{reply_hint}" if reply_hint else ""))
     try:
         resp = LLMRouter(db).complete(
             LLMRequest(system=system_for("chief", extra), messages=msgs, purpose="chief", max_tokens=8000, task="chat"),

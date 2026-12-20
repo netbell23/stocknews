@@ -35,7 +35,15 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 - `backend\.venv` 가상환경과 패키지, `frontend\node_modules` 를 설치하고 `backend\.env` 를 `.env.example` 에서 만든다.
 - `py` 런처가 없으면 `$env:SO_PYTHON = "C:\...\python.exe"` 로 파이썬 경로를 지정하고 다시 실행.
 
-## 실행 (터미널 3개)
+## 실행
+
+한 번에 (API·워커·카카오 브리지·웹을 각각 새 창으로):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
+```
+
+`-Dev` 는 웹을 개발 모드로, `-NoKakao` 는 카카오 브리지 없이 띄운다. 따로 띄우려면 터미널 3개에서:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run-api.ps1
@@ -52,6 +60,24 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web.ps1
 브라우저에서 http://localhost:3010 → 첫 화면에서 소유자 계정을 만든다(비밀번호 10자 이상). 계정을 만들면 10개 기본 프로젝트와 7개 자동화 템플릿(모두 **꺼진 상태**)이 생긴다.
 
 워커를 켜지 않으면 업로드 분석·리서치·보고서·자동화가 대기열에 쌓이기만 한다. 화면 오른쪽 패널과 Command Center 에 워커 상태가 표시된다.
+
+## 카카오톡으로 주고받기
+
+| 방향 | 방식 | 필요한 것 |
+|---|---|---|
+| 앱 → 내 카톡 | 공식 '나에게 보내기' API — 승인 요청·브리핑·보고·실행 완료·실패 알림 | 설정 → 카카오톡 → 연결 (Strategy Office 전용 토큰, 암호화 저장) |
+| 내 카톡 → 앱 | 폰의 '나와의 채팅'에 `/명령` → PC 카카오톡 창을 읽는 브리지(비공식 자동화)가 처리하고 답장은 공식 API 로 | PC 카카오톡 로그인 + '나와의 채팅'을 더블클릭해 창으로 띄워 두기 + `scripts\run-kakao-bridge.ps1` |
+
+연결 순서: 설정 → 카카오톡 → **카카오 로그인 열기** → '카카오톡 메시지 전송' 동의 → 열리는 `http://localhost/?code=…` 주소(연결 오류 화면이 정상)를 복사해 붙여넣고 **연결** → **테스트 메시지**. 이어서 '카카오톡 알림 켜기', '명령 받기 켜기'를 켜고 창 제목(보통 내 카톡 이름)을 넣는다.
+
+명령: `/도움` `/비서 질문`(=`/ㅂ`) `/새대화` `/계획 요청` `/실행 번호` `/승인`·`/승인 번호` `/거절 번호 [사유]` `/업무` `/브리핑` `/상태`
+
+제약
+- 카톡 텍스트 메시지는 200자까지 보인다 → 긴 답은 최대 4통으로 나누고 나머지는 웹에서. 하루 발송 상한 기본 40통.
+- 브리지는 읽을 때 카톡 창을 잠깐 앞으로 가져온다. PC 를 쓰는 중(최근 20초 안에 입력)이면 읽기를 미룬다. 클립보드 텍스트는 복원하지만 이미지 등은 복원하지 못한다.
+- 외부에 영향을 주는 승인(메일 발송 등)은 카톡으로 승인할 수 없다 — 웹 승인 센터에서만.
+- 카톡 메시지의 링크(`http://localhost:3010`)는 이 PC 에서만 열린다.
+- 리프레시 토큰은 약 2개월마다 만료 → 7일 전에 앱 알림, 설정에서 다시 연결. StockNews(GitHub Actions) 토큰과는 별개다.
 
 ## API 키
 
@@ -71,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web.ps1
 cd backend; .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-단위 + 통합 테스트(19개). 외부 API 를 부르지 않는다(Mock·RSS 스텁).
+단위 + 통합 테스트(30개, 카카오 연동 포함). 외부 API 를 부르지 않는다(Mock·RSS 스텁).
 
 ## 10단계 검증 시나리오
 
@@ -87,7 +113,7 @@ API·워커를 별도 프로세스로 띄워 (포트 8811, `backend\data-demo` �
 powershell -ExecutionPolicy Bypass -File scripts\backup.ps1
 ```
 
-`backend\data\backups\office-YYYYmmdd-HHMMSS.zip` (DB + 업로드 + 생성 문서). 복구: `python -m app.cli restore <zip>`, 비밀번호 재설정: `python -m app.cli reset-password <email>` (`backend` 폴더, 가상환경 파이썬으로).
+`backend\data\backups\office-YYYYmmdd-HHMMSS.zip` (DB + 업로드 + 생성 문서). 워커가 켜져 있으면 매일 03시(KST)에 자동 백업하고 최근 14개만 남긴다(설정 `backup`). 복구(API·워커를 끈 상태에서): `python -m app.cli restore <zip>`, 비밀번호 재설정: `python -m app.cli reset-password <email>` (`backend` 폴더, 가상환경 파이썬으로).
 
 `backend\data\master.key` 는 저장된 API 키를 푸는 열쇠다. 잃어버리면 설정 화면에서 키를 다시 넣어야 한다. 백업 zip 에는 포함되지 않으니 따로 보관할 것.
 

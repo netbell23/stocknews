@@ -28,8 +28,12 @@ def backup() -> Path:
     src = _db_path()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     tmp = settings.backups_dir / f"office-{stamp}.db"
-    with sqlite3.connect(src) as s, sqlite3.connect(tmp) as d:
+    s, d = sqlite3.connect(src), sqlite3.connect(tmp)
+    try:
         s.backup(d)  # 실행 중에도 일관된 스냅샷
+    finally:  # sqlite3 의 with 는 커밋만 하고 닫지 않는다 → Windows 에선 파일이 잠겨 삭제 실패
+        d.close()
+        s.close()
     out = settings.backups_dir / f"office-{stamp}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(tmp, "office.db")
@@ -45,8 +49,13 @@ def backup() -> Path:
 def restore(zip_path: str) -> None:
     dst = _db_path()
     with zipfile.ZipFile(zip_path) as z:
+        stamp = f"{datetime.now():%Y%m%d%H%M%S}"
         if dst.exists():
-            dst.rename(dst.with_suffix(f".before-restore-{datetime.now():%Y%m%d%H%M%S}.db"))
+            dst.rename(dst.with_suffix(f".before-restore-{stamp}.db"))
+        for side in ("-wal", "-shm"):  # 옛 WAL 이 남으면 복구한 DB 에 덮어써져 손상된다
+            f = dst.with_name(dst.name + side)
+            if f.exists():
+                f.rename(dst.with_name(f"{dst.stem}.before-restore-{stamp}.db{side}"))
         for name in z.namelist():
             if name == "office.db":
                 dst.write_bytes(z.read(name))
@@ -54,7 +63,7 @@ def restore(zip_path: str) -> None:
                 target = settings.data_dir / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(z.read(name))
-    print(f"복구 완료: {zip_path} → {dst}")
+    print(f"복구 완료: {zip_path} → {dst}  (API·워커를 끈 상태에서 실행해야 합니다)")
 
 
 def reset_password(email: str) -> None:

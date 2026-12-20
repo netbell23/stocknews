@@ -193,3 +193,15 @@
 |---|---|---|---|---|
 | GET | `/api/dashboard` |  |  |  |
 
+## kakao
+
+| 메서드 | 경로 | 쿼리 | 본문 필드 | 설명 |
+|---|---|---|---|---|
+| GET | `/api/kakao/status` |  |  | 연결 여부·만료일·오늘 발송 수·브리지 상태 |
+| PUT | `/api/kakao/app-keys` |  | rest_api_key, client_secret | 카카오 앱 키 저장(암호화) |
+| GET | `/api/kakao/authorize-url` |  |  | 카카오 로그인·동의 URL (redirect_uri=http://localhost) |
+| POST | `/api/kakao/connect` |  | redirected_url | 로그인 후 주소창 URL(code) → 전용 토큰 발급·저장 |
+| DELETE | `/api/kakao` |  |  | 연결 해제(토큰 삭제) |
+| POST | `/api/kakao/test` |  | text | 나와의 채팅으로 테스트 메시지 1통 |
+
+카카오 알림·명령 설정은 `PUT /api/settings` 의 `kakao` 키(enabled, events, daily_limit, chunk_chars, max_chunks, link_base, bridge{enabled, room_title, sender, prefix, poll_sec, idle_sec}).

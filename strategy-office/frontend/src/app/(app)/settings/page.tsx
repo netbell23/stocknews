@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, kst, usd } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+import { KakaoCard } from "@/components/kakao-settings";
 import { Badge, Button, Card, CardHeader, Empty, ErrorText, Input, PageTitle, SECURITY_LEVELS, Select, Textarea } from "@/components/ui";
 
 const PURPOSES: [string, string][] = [["chief", "비서실장·계획"], ["report", "보고서"], ["analysis", "문서 분석"], ["research", "리서치"], ["long_context", "장문 맥락"], ["light", "경량(요약·분류)"], ["vision", "이미지 판독"]];
@@ -87,6 +88,7 @@ export default function SettingsPage() {
       <ErrorText error={err} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Keys providers={s.data.providers} reload={s.reload} />
+        <KakaoCard />
 
         <Card>
           <CardHeader title="비용·사용량" subtitle="한도 초과 시 LLM 호출이 차단되고 알림이 남습니다" />
