@@ -59,6 +59,7 @@
 | `gov_notices.py` | KOCCA·NIPA·RAPA 사업공고 스크래핑 + 키워드 필터 (영상·게임·AI 제작지원) |
 | `publish.py` | `docs/` 변경분을 GitHub 에 자동 커밋·푸시 (best-effort) |
 | `get_kakao_token.py` | 최초 1회 카카오 토큰 발급 |
+| `token_store.py` | 카카오가 새로 준 리프레시 토큰을 GitHub Secret 에 자동 저장 (`GH_SECRET_PAT` 필요: 이 저장소 Secrets 읽기/쓰기) |
 | `refresh_token.py` | 토큰 수동 갱신 (보통 불필요 — stock_alert.py가 자동 갱신) |
 | `setup_scheduler.ps1` | Windows 작업 스케줄러 등록 |
 | `docs/index.html` | 생성된 그래프 페이지 (GitHub Pages 서빙) |

@@ -211,8 +211,43 @@ def build_message(report: dict) -> str:
 # 카카오톡 전송
 # ──────────────────────────────────────────────
 
+# 새 리프레시 토큰을 저장하지 못했을 때의 사유 (비어 있으면 정상)
+TOKEN_SAVE_ERROR = ""
+
+
+def _store_rotated_token(new_rf: str) -> None:
+    """클라우드에서 새로 받은 리프레시 토큰을 GitHub Secret 에 저장"""
+    global TOKEN_SAVE_ERROR
+    print(f"::add-mask::{new_rf}")          # 이후 로그에서 값이 보이지 않게 가림
+    try:
+        import token_store
+        token_store.save_refresh_token(new_rf)
+        TOKEN_SAVE_ERROR = ""
+        print("✓ 새 카카오 리프레시 토큰을 GitHub Secret 에 저장")
+    except Exception as e:
+        TOKEN_SAVE_ERROR = str(e) or type(e).__name__
+        print(f"::error::새 카카오 토큰 저장 실패: {TOKEN_SAVE_ERROR}")
+
+
+def token_notice() -> str:
+    """카톡 맨 위에 붙일 토큰 경고문. 문제가 없으면 빈 문자열"""
+    if TOKEN_SAVE_ERROR:
+        return ("⚠️ 카톡 토큰 저장 실패 — 다음 발송부터 끊깁니다.\n"
+                "Claude 에게 '토큰 갱신해줘' 라고 해주세요.\n\n")
+    try:
+        import token_store
+        state, note = token_store.check()
+    except Exception as e:
+        state, note = "broken", f"저장 점검 오류 ({type(e).__name__})"
+    print(f"[토큰 저장 점검] {state}: {note}")
+    if state in ("broken", "soon"):
+        return f"⚠️ {note}\n새로 발급해 등록해야 카톡이 계속 옵니다.\n\n"
+    return ""
+
+
 def refresh_access_token() -> str | None:
     """리프레시 토큰으로 새 액세스 토큰 발급. 성공 시 새 토큰 문자열 반환."""
+    global KAKAO_REFRESH_TOKEN
     if not (KAKAO_REST_API_KEY and KAKAO_REFRESH_TOKEN):
         return None
     data = {
@@ -229,8 +264,13 @@ def refresh_access_token() -> str | None:
         if not new_token:
             print(f"[토큰 갱신 실패] {body}")
             return None
-        # Windows 로컬 실행 시에만 새 토큰을 User 환경변수에 영구 저장(베스트에포트).
-        # GitHub Actions(리눅스)에서는 매 실행마다 refresh_token 으로 갱신하므로 저장 불필요.
+        # 카카오는 남은 기간이 1개월 미만일 때만 새 refresh_token 을 준다. 받으면 반드시 저장해야 한다.
+        new_rf = body.get("refresh_token")
+        if new_rf:
+            KAKAO_REFRESH_TOKEN = new_rf
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                _store_rotated_token(new_rf)
+        # Windows 로컬 실행이면 User 환경변수에 저장(베스트에포트)
         if os.name == "nt":
             try:
                 import subprocess
@@ -239,7 +279,7 @@ def refresh_access_token() -> str | None:
                      f'[Environment]::SetEnvironmentVariable("KAKAO_ACCESS_TOKEN","{new_token}","User")'],
                     check=False,
                 )
-                if new_rf := body.get("refresh_token"):
+                if new_rf:
                     subprocess.run(
                         ["powershell", "-NoProfile", "-Command",
                          f'[Environment]::SetEnvironmentVariable("KAKAO_REFRESH_TOKEN","{new_rf}","User")'],
@@ -361,6 +401,8 @@ if __name__ == "__main__":
     token = KAKAO_ACCESS_TOKEN
     if not token or token == "YOUR_ACCESS_TOKEN_HERE":
         token = refresh_access_token() or token
+    if in_actions:
+        msg = token_notice() + msg
     ok = send_kakao(msg, token)
     if not ok:
         print("전송 실패 — 토큰 갱신 후 재시도합니다...")
@@ -384,3 +426,8 @@ if __name__ == "__main__":
                 f.write(f"{_today_kst} 카카오톡 전송 실패 (토큰 만료/권한 확인)\n")
         else:
             raise SystemExit(1)
+
+    # 발송은 됐어도 새 토큰을 저장하지 못했으면 다음 발송부터 끊기므로 실행을 실패로 표시
+    if TOKEN_SAVE_ERROR:
+        with open(os.path.join(BASE_DIR, "send_failed.flag"), "a", encoding="utf-8") as f:
+            f.write(f"{_today_kst} 새 카카오 토큰 저장 실패: {TOKEN_SAVE_ERROR} (다음 발송부터 끊김, 재로그인 필요)\n")

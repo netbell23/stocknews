@@ -59,6 +59,9 @@ jobs:
 
       - name: Build pages (and send Kakao on morning run)
         run: python stock_alert.py
+        env:
+          # 카카오가 새 리프레시 토큰을 주면 KAKAO_REFRESH_TOKEN Secret 을 덮어쓰는 데 사용 (token_store.py)
+          GH_SECRET_PAT: ${{ secrets.GH_SECRET_PAT }}
 
       - name: Save send marker (dedup)
         if: ${{ env.STOCKNEWS_SEND == '1' }}
@@ -126,6 +129,5 @@ jobs:
       - name: Fail if Kakao send failed
         if: ${{ hashFiles('send_failed.flag') != '' }}
         run: |
-          echo "::error::카카오톡 전송 실패 — 토큰 만료 가능성. renew_token.bat 으로 갱신 후 Secret 업데이트 필요"
-          cat send_failed.flag
+          while read -r line; do echo "::error::$line"; done < send_failed.flag
           exit 1

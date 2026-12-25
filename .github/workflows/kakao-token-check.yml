@@ -1,0 +1,21 @@
+name: 카카오 토큰 저장 점검
+
+# 수동 실행 전용. 카톡 발송이나 실제 토큰 변경 없이, 새 토큰을 저장할 권한이 있는지만 시험한다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pynacl
+      - run: python token_store.py
+        env:
+          GH_SECRET_PAT: ${{ secrets.GH_SECRET_PAT }}
