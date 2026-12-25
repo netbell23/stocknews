@@ -1,16 +1,26 @@
 """
-금·유가·달러(환율)와 미국/일본/한국/중국/유럽 주가지수의 상관관계 분석.
+투자 판단에 쓸 수 있는 상관관계 분석 → docs/correlation.html
 
-1년치 일간 수익률(returns) 기준 피어슨 상관계수를 계산하고,
-히트맵 + 정규화 비교차트 + 자동 해설이 담긴 웹페이지(docs/correlation.html)를 만든다.
+'같은 날짜끼리의 상관'은 한국장과 미국장의 시차 때문에 관계를 놓치므로, 다음 네 가지를 계산한다.
+  1) 밤사이 미국장 → 한국 시초가   : 시차를 맞춘 관계 + 과거 자료만으로 매일 예측한 성적표
+  2) 관계의 신뢰도                 : 5년을 1년씩 나눠 부호가 유지되는지 (주간 수익률)
+  3) 관심종목의 위험               : 반도체지수 민감도, 베타, 변동성, 최대 낙폭
+  4) 분산 효과                     : 실질 종목 수, 급락 주간에 버틴 자산
+관심종목은 docs/watchlist.json 을 따른다. 특정 종목의 매수·매도 의견은 내지 않는다.
 
 단독 실행:  python correlation.py
 """
 
-import sys
+import html as _html
+import json
+import logging
 import os
-from datetime import datetime
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 import yfinance as yf
 
@@ -20,457 +30,628 @@ except Exception:
     pass
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+KST = timezone(timedelta(hours=9))
 
-# (표시이름, 티커, 분류)
-ASSETS = [
-    ("금",          "GC=F",      "자산"),
-    ("WTI 유가",     "CL=F",      "자산"),
-    ("달러인덱스",     "DX-Y.NYB",  "자산"),
-    ("미국 S&P500",  "^GSPC",     "주가"),
-    ("일본 닛케이",    "^N225",     "주가"),
-    ("한국 KOSPI",   "^KS11",     "주가"),
-    ("중국 상해종합",   "000001.SS", "주가"),
-    ("유럽 STOXX50", "^STOXX50E", "주가"),
+MARKET = {
+    "KOSPI": "^KS11", "필라델피아 반도체": "^SOX", "S&P500": "^GSPC", "나스닥": "^IXIC",
+    "VIX": "^VIX", "닛케이": "^N225", "상해종합": "000001.SS", "유로스톡스50": "^STOXX50E",
+    "원/달러 환율": "KRW=X", "달러인덱스": "DX-Y.NYB", "미국 10년 금리": "^TNX",
+    "금": "GC=F", "WTI 유가": "CL=F", "미국 장기국채": "TLT",
+}
+# KOSPI 와의 관계를 점검할 지표 (이름, 읽는 법)
+DRIVERS = [
+    ("필라델피아 반도체", "미국 반도체주"),
+    ("닛케이", "일본 증시"),
+    ("S&P500", "미국 대형주"),
+    ("VIX", "오르면 시장 불안"),
+    ("원/달러 환율", "오르면 원화 약세"),
+    ("달러인덱스", "오르면 달러 강세"),
+    ("상해종합", "중국 증시"),
+    ("금", "안전자산"),
+    ("WTI 유가", "에너지 가격"),
+    ("미국 10년 금리", "오르면 금리 상승"),
 ]
+ROLL_NAMES = ["필라델피아 반도체", "VIX", "원/달러 환율", "금"]
+HEAT_NAMES = ["KOSPI", "닛케이", "상해종합", "S&P500", "필라델피아 반도체", "유로스톡스50",
+              "VIX", "원/달러 환율", "금", "WTI 유가"]
 
-PERIOD = "1y"
+FIT_DAYS = 250     # 시초가 예측에 쓰는 과거 거래일 수
+BIG_GAP = 0.003    # '의미 있는' 예상 갭 기준 0.3%
 
 
 # ──────────────────────────────────────────────
-# 데이터 수집 & 상관계산
+# 데이터
 # ──────────────────────────────────────────────
 
-def fetch_closes() -> pd.DataFrame:
-    """모든 자산의 종가를 날짜 기준으로 정렬한 DataFrame 반환"""
-    cols = {}
-    for name, ticker, _ in ASSETS:
+def _fetch(ticker: str) -> pd.DataFrame | None:
+    for _ in range(2):
         try:
-            h = yf.Ticker(ticker).history(period=PERIOD)
-            if h.empty:
-                print(f"[경고] {name}({ticker}) 데이터 없음 — 제외")
-                continue
-            s = h["Close"].copy()
-            # 거래소별 타임스탬프 차이 제거: 날짜(date) 기준으로 통일
-            s.index = pd.to_datetime([d.date() for d in s.index])
-            cols[name] = s
-        except Exception as e:
-            print(f"[조회 실패] {name}({ticker}): {e}")
-    return pd.DataFrame(cols).sort_index()
+            h = yf.Ticker(ticker).history(period="5y")
+            if not h.empty:
+                h.index = pd.to_datetime([d.date() for d in h.index])
+                h = h[~h.index.duplicated(keep="last")]
+                return h[h["Close"] > 0]
+        except Exception:
+            pass
+    return None
 
 
-def analyze() -> dict:
-    df = fetch_closes()
-    # 일간 수익률 → 공통 거래일만 사용
-    ret = df.pct_change(fill_method=None).dropna(how="any")
-    corr = ret.corr()
-
-    labels = list(corr.columns)
-    matrix = [[round(float(corr.iloc[i, j]), 2) for j in range(len(labels))]
-              for i in range(len(labels))]
-
-    # 정규화(첫날=100) 비교용 — 공통 구간만
-    common = df.loc[ret.index.min():].dropna(how="any")
-    rebased = {}
-    for name in labels:
-        base = common[name].iloc[0]
-        rebased[name] = {
-            "dates": [d.strftime("%Y-%m-%d") for d in common.index],
-            "values": [round(float(v) / base * 100, 2) for v in common[name]],
-        }
-
-    cat = {name: c for name, _, c in ASSETS}
-    insights = build_insights(labels, corr, cat)
-
-    # ── 동적 분석: 상관관계가 '시간에 따라' 어떻게 변하는지 ──
-    rolling = compute_rolling(ret)
-    # ── 방향별 반응: 자산/환율이 '오른 날 vs 내린 날' 지수 평균 수익률 ──
-    regime = compute_regime(ret)
-    dynamic = build_dynamic_insights(rolling, regime)
-
-    return {
-        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "period_days": len(ret),
-        "labels": labels,
-        "matrix": matrix,
-        "rebased": rebased,
-        "category": cat,
-        "insights": insights,
-        "rolling": rolling,
-        "regime": regime,
-        "dynamic": dynamic,
-    }
+def _drop_open_us_bar(h: pd.DataFrame) -> pd.DataFrame:
+    """미국장이 아직 안 끝났으면 오늘 봉은 확정치가 아니므로 버린다"""
+    now = datetime.now(ZoneInfo("America/New_York"))
+    if h.index[-1].date() == now.date() and now.time() < time(16, 20):
+        return h.iloc[:-1]
+    return h
 
 
-# 동적 분석 대상 (자산/환율 → 지수)
-ROLLING_PAIRS = [
-    ("달러인덱스", "한국 KOSPI"),
-    ("달러인덱스", "미국 S&P500"),
-    ("WTI 유가", "한국 KOSPI"),
-    ("금", "한국 KOSPI"),
-]
-DRIVERS = ["달러인덱스", "WTI 유가", "금"]
-TARGETS = ["한국 KOSPI", "미국 S&P500", "일본 닛케이", "유럽 STOXX50"]
-
-
-def compute_rolling(ret) -> dict:
-    """선택한 쌍의 N일 이동 상관계수 시계열 (상관이 언제 강해지고 약해졌는지)"""
-    n = len(ret)
-    window = 60 if n > 90 else max(20, n // 3)
-    out = {}
-    for a, b in ROLLING_PAIRS:
-        if a not in ret.columns or b not in ret.columns:
-            continue
-        rc = ret[a].rolling(window).corr(ret[b]).dropna()
-        if rc.empty:
-            continue
-        out[f"{a} ↔ {b}"] = {
-            "dates": [d.strftime("%Y-%m-%d") for d in rc.index],
-            "values": [round(float(v), 3) for v in rc],
-            "full": round(float(ret[a].corr(ret[b])), 2),
-            "recent": round(float(rc.iloc[-1]), 2),
-            "window": window,
-        }
+def _watch_stocks() -> list[dict]:
+    with open(os.path.join(BASE_DIR, "docs", "watchlist.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    out = []
+    for g in cfg["groups"]:
+        for it in g["items"]:
+            t = it["ticker"]
+            if t.endswith((".KS", ".KQ")):
+                out.append({"name": it["name"], "ticker": t, "kr": True})
+            elif t.replace("-", "").isalpha():     # 지수(^)·환율(=X)·선물(=F) 제외
+                out.append({"name": it["name"], "ticker": t, "kr": False})
     return out
 
 
-def compute_regime(ret) -> list:
-    """자산/환율이 오른 날 vs 내린 날, 각 지수의 평균 수익률(%)"""
+def load_data():
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    stocks = _watch_stocks()
+    tickers = list(MARKET.values()) + [s["ticker"] for s in stocks]
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        got = dict(zip(tickers, ex.map(_fetch, tickers)))
+    mkt = {n: got[t] for n, t in MARKET.items() if got[t] is not None}
+    for n in ("필라델피아 반도체", "S&P500", "나스닥", "VIX"):
+        if n in mkt:
+            mkt[n] = _drop_open_us_bar(mkt[n])
+    missing = [s["name"] for s in stocks if got[s["ticker"]] is None]
+    if missing:
+        print(f"[상관분석] 데이터 없음: {', '.join(missing)}")
+    stocks = [dict(s, h=got[s["ticker"]]) for s in stocks if got[s["ticker"]] is not None]
+    return mkt, stocks, missing
+
+
+# ──────────────────────────────────────────────
+# 1) 밤사이 미국장 → 한국 시초가
+# ──────────────────────────────────────────────
+
+def overnight(us_close: pd.Series, kr_dates) -> pd.Series:
+    """한국 t일 개장 전에 끝난 미국장의 수익률 (연휴면 그 사이 여러 날을 누적)"""
+    pos = us_close.index.searchsorted(kr_dates, side="left") - 1
+    lv = pd.Series([us_close.iloc[p] if p >= 0 else np.nan for p in pos], index=kr_dates)
+    return lv.pct_change(fill_method=None)
+
+
+def kr_moves(h: pd.DataFrame) -> pd.DataFrame:
+    """갭(전일 종가→시초가)과 장중(시초가→종가) 수익률. 장이 안 끝난 오늘은 장중을 비운다"""
+    o = h["Open"].where(h["Open"] > 0)
+    d = pd.DataFrame({"gap": o / h["Close"].shift(1) - 1, "intra": h["Close"] / o - 1})
+    now = datetime.now(KST)
+    if d.index[-1].date() == now.date() and now.time() < time(15, 45):
+        d.loc[d.index[-1], "intra"] = np.nan
+    return d
+
+
+def _ols(x, y):
+    b = np.cov(x, y, ddof=1)[0, 1] / np.var(x, ddof=1)
+    return y.mean() - b * x.mean(), b
+
+
+def _tstat(s) -> float:
+    s = pd.Series(s).dropna()
+    return float(s.mean() / s.std() * np.sqrt(len(s))) if len(s) > 2 and s.std() > 0 else 0.0
+
+
+def analyze_gap(mkt: dict) -> dict:
+    kospi, sox = mkt["KOSPI"], mkt["필라델피아 반도체"]["Close"]
+    d = kr_moves(kospi)
+    d["x"] = overnight(sox, d.index)
+    d["spx_same"] = mkt["S&P500"]["Close"].pct_change(fill_method=None).reindex(d.index)
+    d["spx_prev"] = overnight(mkt["S&P500"]["Close"], d.index)
+    d["day"] = kospi["Close"].pct_change(fill_method=None)
+    fit = d.dropna(subset=["x", "gap"])
+    fit = fit[fit["x"] != 0]                       # 미국 휴장으로 새 정보가 없던 날 제외
+
+    # 표본 외 성적: t일은 t일 이전 FIT_DAYS 일만으로 예측
+    x, y = fit["x"].to_numpy(), fit["gap"].to_numpy()
+    pred = np.full(len(fit), np.nan)
+    for t in range(FIT_DAYS, len(fit)):
+        a, b = _ols(x[t - FIT_DAYS:t], y[t - FIT_DAYS:t])
+        pred[t] = a + b * x[t]
+    oos = fit.assign(pred=pred).dropna(subset=["pred"])
+    hit = np.sign(oos["pred"]) == np.sign(oos["gap"])
+    big = oos["pred"].abs() >= BIG_GAP
+    chase = (np.sign(oos["pred"]) * oos["intra"]).dropna()
+    err = (oos["gap"] - oos["pred"]).tail(FIT_DAYS)
+
+    # 가장 최근에 끝난 미국장 → 어느 한국 거래일의 시초가에 해당하는가
+    us_last, kr_last = sox.index[-1], kospi.index[-1]
+    a, b = _ols(x[-FIT_DAYS:], y[-FIT_DAYS:])
+    if us_last >= kr_last:                          # 아직 열리지 않은 다음 한국장
+        base = lambda c: c.iloc[c.index.searchsorted(kr_last, side="left") - 1]
+        move = {n: float(mkt[n]["Close"].iloc[-1] / base(mkt[n]["Close"]) - 1)
+                for n in ("필라델피아 반도체", "S&P500")}
+        target, actual, intra = None, None, None
+    else:                                           # 이미 열린 최근 한국장: 예측 vs 실제
+        move = {"필라델피아 반도체": float(d["x"].iloc[-1]), "S&P500": float(d["spx_prev"].iloc[-1])}
+        target, actual = kr_last.strftime("%m/%d"), float(d["gap"].iloc[-1])
+        intra = None if pd.isna(d["intra"].iloc[-1]) else float(d["intra"].iloc[-1])
+        a, b = _ols(x[-FIT_DAYS - 1:-1], y[-FIT_DAYS - 1:-1])   # 그날 자료는 빼고 예측
+    p = a + b * move["필라델피아 반도체"]
+
+    edges = [(-9, -.02, "−2% 이하"), (-.02, -.005, "−2 ~−0.5%"), (-.005, .005, "보합 ±0.5%"),
+             (.005, .02, "+0.5 ~+2%"), (.02, 9, "+2% 이상")]
+    buckets = []
+    for lo, hi, lab in edges:
+        s = fit[(fit["x"] > lo) & (fit["x"] <= hi)]
+        if len(s):
+            buckets.append({"label": lab, "n": len(s), "gap": s["gap"].mean() * 100,
+                            "gap_up": (s["gap"] > 0).mean() * 100, "intra": s["intra"].mean() * 100,
+                            "intra_t": _tstat(s["intra"])})
+    return {
+        "us_date": us_last.strftime("%m/%d"), "move": move, "target": target,
+        "vix": float(mkt["VIX"]["Close"].iloc[-1]) if "VIX" in mkt else None,
+        "pred": p, "lo": p + float(err.quantile(.1)), "hi": p + float(err.quantile(.9)),
+        "actual": actual, "intra": intra, "beta": b,
+        "corr_same": float(d["spx_same"].corr(d["day"])), "corr_spx": float(d["spx_prev"].corr(d["gap"])),
+        "corr_sox": float(fit["x"].corr(fit["gap"])), "corr_intra": float(fit["x"].corr(fit["intra"])),
+        "oos_n": len(oos), "hit": hit.mean() * 100, "naive": max((oos["gap"] > 0).mean(), (oos["gap"] < 0).mean()) * 100,
+        "hit_big": hit[big].mean() * 100 if big.any() else float("nan"), "big_n": int(big.sum()),
+        "mae": float((oos["gap"] - oos["pred"]).abs().mean()) * 100,
+        "chase": float(chase.mean()) * 100, "chase_t": _tstat(chase), "chase_win": (chase > 0).mean() * 100,
+        "buckets": buckets,
+    }
+
+
+# ──────────────────────────────────────────────
+# 2) 관계의 신뢰도 (주간 수익률: 시차·휴장일 영향을 없앤다)
+# ──────────────────────────────────────────────
+
+def weekly(closes: dict) -> pd.DataFrame:
+    w = pd.DataFrame({n: c.resample("W-FRI").last() for n, c in closes.items()})
+    return w.pct_change(fill_method=None)
+
+
+def analyze_drivers(w: pd.DataFrame) -> list[dict]:
     out = []
-    for drv in DRIVERS:
-        if drv not in ret.columns:
+    for name, note in DRIVERS:
+        if name not in w:
             continue
-        up, dn = ret[ret[drv] > 0], ret[ret[drv] < 0]
-        rows = []
-        for tg in TARGETS:
-            if tg not in ret.columns:
-                continue
-            um = round(float(up[tg].mean()) * 100, 3) if len(up) else 0.0
-            dm = round(float(dn[tg].mean()) * 100, 3) if len(dn) else 0.0
-            rows.append({"target": tg, "up": um, "down": dm, "diff": round(um - dm, 3)})
-        out.append({"driver": drv, "up_days": int((ret[drv] > 0).sum()),
-                    "down_days": int((ret[drv] < 0).sum()), "rows": rows})
+        p = w[[name, "KOSPI"]].dropna()
+        yrs = [p.iloc[max(0, len(p) - 52 * (k + 1)):len(p) - 52 * k] for k in range(5)]
+        rs = [float(q.corr().iloc[0, 1]) for q in yrs if len(q) >= 40]
+        full = float(p.corr().iloc[0, 1])
+        same = sum(np.sign(r) == np.sign(full) for r in rs)
+        t = full * np.sqrt((len(p) - 2) / (1 - full ** 2))
+        if same == len(rs) and abs(full) >= .3 and abs(t) >= 3:
+            verdict = "안정"
+        elif same == len(rs) and abs(t) >= 2:
+            verdict = "약하지만 일관"
+        else:
+            verdict = "불안정"
+        out.append({"name": name, "note": note, "full": full, "y1": rs[0], "min": min(rs), "max": max(rs),
+                    "same": int(same), "years": len(rs), "verdict": verdict})
+    return sorted(out, key=lambda r: ({"안정": 0, "약하지만 일관": 1, "불안정": 2}[r["verdict"]], -abs(r["full"])))
+
+
+def analyze_rolling(w: pd.DataFrame, win: int = 26) -> dict:
+    names = [n for n in ROLL_NAMES if n in w]
+    r = pd.DataFrame({n: w[n].rolling(win).corr(w["KOSPI"]) for n in names}).dropna()
+    return {"window": win, "dates": [d.strftime("%Y-%m-%d") for d in r.index],
+            "series": {n: [round(float(v), 2) for v in r[n]] for n in names}}
+
+
+# ──────────────────────────────────────────────
+# 3) 관심종목의 위험  4) 분산 효과
+# ──────────────────────────────────────────────
+
+def analyze_stocks(mkt: dict, stocks: list, gap: dict) -> list[dict]:
+    sox = mkt["필라델피아 반도체"]["Close"]
+    bench = {True: mkt["KOSPI"]["Close"], False: mkt["S&P500"]["Close"]}
+    rows = []
+    for s in stocks:
+        c = s["h"]["Close"].tail(253)
+        r = c.pct_change(fill_method=None).dropna()
+        row = {"name": s["name"], "kr": s["kr"], "days": len(r), "vol": float(r.std() * np.sqrt(252)) * 100,
+               "mdd": float((c / c.cummax() - 1).min()) * 100, "now_dd": float(c.iloc[-1] / c.max() - 1) * 100,
+               "beta": None, "sox_gap": None, "exp": None}
+        w = weekly({"s": s["h"]["Close"], "b": bench[s["kr"]]}).tail(52).dropna()
+        if len(w) >= 40:
+            row["beta"] = _ols(w["b"].to_numpy(), w["s"].to_numpy())[1]
+        if s["kr"]:
+            d = kr_moves(s["h"])
+            d["x"] = overnight(sox, d.index)
+            d = d.dropna(subset=["x", "gap"])
+            d = d[d["x"] != 0].tail(FIT_DAYS)
+            if len(d) >= 100:
+                a, b = _ols(d["x"].to_numpy(), d["gap"].to_numpy())
+                row["sox_gap"] = b
+                row["exp"] = (a + b * gap["move"]["필라델피아 반도체"]) * 100
+        rows.append(row)
+    return sorted(rows, key=lambda r: (not r["kr"], -r["vol"]))
+
+
+def analyze_diversification(mkt: dict, stocks: list) -> dict | None:
+    kr = [s for s in stocks if s["kr"]]
+    if len(kr) < 2:
+        return None
+    w = weekly({s["name"]: s["h"]["Close"] for s in stocks})
+    names = [s["name"] for s in kr]
+    c = w[names].tail(52).corr().to_numpy()
+    n = len(names)
+    rho = float((c.sum() - n) / (n * n - n))
+    basket = w[names].mean(axis=1, skipna=False).dropna()
+
+    fx = mkt["원/달러 환율"]["Close"].resample("W-FRI").last()
+    alt = {"달러 현금": fx.pct_change(fill_method=None)}
+    for label, key in (("금 (원화 환산)", "금"), ("미국 장기국채 (원화 환산)", "미국 장기국채"),
+                       ("S&P500 (원화 환산)", "S&P500"), ("나스닥 (원화 환산)", "나스닥")):
+        if key in mkt:
+            alt[label] = (mkt[key]["Close"].resample("W-FRI").last() * fx).pct_change(fill_method=None)
+    alt = pd.DataFrame(alt).reindex(basket.index)
+    bad = basket[basket <= basket.quantile(.1)].index
+    rows = [{"name": k, "mean": float(alt.loc[bad, k].mean()) * 100, "up": int((alt.loc[bad, k] > 0).sum()),
+             "corr": float(alt[k].corr(basket))} for k in alt]
+    allw = w.tail(52)
+    heat = allw.corr(min_periods=20)
+    return {"n": n, "rho": rho, "eff": n / (1 + (n - 1) * max(rho, 0)), "bad_n": len(bad),
+            "bad_mean": float(basket.loc[bad].mean()) * 100, "weeks": len(basket),
+            "alts": sorted(rows, key=lambda r: -r["mean"]), "heat": _matrix(heat)}
+
+
+def _matrix(c: pd.DataFrame) -> dict:
+    return {"labels": list(c.columns),
+            "m": [[None if pd.isna(v) else round(float(v), 2) for v in row] for row in c.to_numpy()]}
+
+
+# ──────────────────────────────────────────────
+# 종합
+# ──────────────────────────────────────────────
+
+def _summary(g: dict, drivers: list, dv: dict | None, stocks: list) -> list[str]:
+    """그날 통계에 따라 문장이 바뀐다 (효과가 유의하지 않으면 그렇게 쓴다)"""
+    out = [f"<b>한국 시초가는 밤사이 미국 반도체주를 따라갑니다.</b> 필라델피아 반도체지수가 1% 움직이면 "
+           f"KOSPI 시초가는 평균 {g['beta']:.2f}% 같은 방향으로 열렸습니다."]
+    if abs(g["chase_t"]) < 2:
+        out.append("<b>그 호재·악재는 시초가에 이미 반영됩니다.</b> 시초가에 같은 방향으로 따라 들어가 종가에 "
+                   f"정리했을 때 평균 {g['chase']:+.2f}%로, 우연과 구분되지 않았습니다(수수료·세금을 빼기 전).")
+    else:
+        out.append(f"<b>시초가 이후에도 같은 방향으로 평균 {g['chase']:+.2f}% 더 움직였습니다.</b> "
+                   "통계적으로 유의하지만 수수료·세금을 빼기 전 수치입니다.")
+    bad = [d["name"] for d in drivers if d["verdict"] == "불안정"]
+    if bad:
+        out.append(f"<b>{'·'.join(bad)}</b>{_josa(bad[-1])} KOSPI의 관계는 해에 따라 방향이 바뀌었습니다. "
+                   "이 지표만 보고 증시 방향을 판단하기는 어렵습니다.")
+    if dv:
+        out.append(f"<b>국내 관심종목 {dv['n']}개의 분산 효과는 약 {dv['eff']:.1f}종목 수준입니다.</b> "
+                   f"종목 간 평균 상관은 {dv['rho']:.2f}입니다. 높을수록 함께 오르고 함께 내립니다.")
     return out
 
 
 def _josa(word: str) -> str:
-    """받침 유무에 따라 이/가 조사 선택"""
     last = word[-1]
     if "가" <= last <= "힣":
-        return "이" if (ord(last) - 0xAC00) % 28 else "가"
-    return "가"
+        return "과" if (ord(last) - 0xAC00) % 28 else "와"
+    return "와"
 
 
-def build_dynamic_insights(rolling: dict, regime: list) -> list:
-    di = []
-    key = "달러인덱스 ↔ 한국 KOSPI"
-    if key in rolling:
-        r = rolling[key]
-        sign = "역상관" if r["recent"] < 0 else "양(+)의 상관"
-        trend = "강해졌습니다" if abs(r["recent"]) > abs(r["full"]) + 0.05 else (
-            "약해졌습니다" if abs(r["recent"]) < abs(r["full"]) - 0.05 else "비슷합니다")
-        di.append(f"📉 최근 {r['window']}일 <b>달러인덱스–한국 KOSPI</b> 상관은 "
-                  f"<b>{r['recent']:+.2f}</b>({sign})로, 1년 평균 {r['full']:+.2f} 대비 {trend}.")
-    for reg in regime:
-        drv = reg["driver"]
-        krow = next((x for x in reg["rows"] if x["target"] == "한국 KOSPI"), None)
-        if not krow:
-            continue
-        effect = "부담(약세 요인)" if krow["up"] < krow["down"] else "호재(강세 요인)"
-        di.append(f"⚖️ <b>{drv}</b>{_josa(drv)} 오른 날 KOSPI 평균 <b>{krow['up']:+.2f}%</b>, "
-                  f"내린 날 {krow['down']:+.2f}% → {drv} 강세는 한국 증시에 {effect}.")
-    return di
-
-
-def _strength(r: float) -> str:
-    a = abs(r)
-    if a >= 0.7:
-        return "매우 강한"
-    if a >= 0.4:
-        return "뚜렷한"
-    if a >= 0.2:
-        return "약한"
-    return "거의 없는"
-
-
-def build_insights(labels, corr, cat) -> list[str]:
-    """상관행렬에서 주목할 만한 관계를 한국어 문장으로 자동 생성"""
-    pairs = []
-    n = len(labels)
-    for i in range(n):
-        for j in range(i + 1, n):
-            r = float(corr.iloc[i, j])
-            pairs.append((labels[i], labels[j], r))
-
-    out = []
-    # 가장 강한 양의 상관
-    pos = max(pairs, key=lambda p: p[2])
-    out.append(f"🔺 가장 강한 <b>양(+)의 동조</b>: {pos[0]} ↔ {pos[1]} "
-               f"(r={pos[2]:.2f}, {_strength(pos[2])} 관계) — 같이 오르고 같이 내리는 경향.")
-    # 가장 강한 음의 상관
-    neg = min(pairs, key=lambda p: p[2])
-    out.append(f"🔻 가장 강한 <b>음(−)의 역행</b>: {neg[0]} ↔ {neg[1]} "
-               f"(r={neg[2]:.2f}, {_strength(neg[2])} 관계) — 한쪽이 오르면 다른 쪽은 내리는 경향.")
-
-    # 자산(금/유가/달러)이 주가에 주는 영향 중 가장 두드러진 것
-    asset_stock = [p for p in pairs
-                   if (cat.get(p[0]) == "자산") != (cat.get(p[1]) == "자산")]
-    if asset_stock:
-        strongest = max(asset_stock, key=lambda p: abs(p[2]))
-        kind = "양(+)" if strongest[2] >= 0 else "음(−)"
-        out.append(f"💡 자산↔주가 중 가장 뚜렷한 관계: {strongest[0]} ↔ {strongest[1]} "
-                   f"(r={strongest[2]:.2f}, {kind}).")
-    return out
+def analyze() -> dict:
+    mkt, stocks, missing = load_data()
+    for need in ("KOSPI", "필라델피아 반도체", "S&P500", "원/달러 환율"):
+        if need not in mkt:
+            raise RuntimeError(f"필수 데이터 없음: {need}")
+    w = weekly({n: h["Close"] for n, h in mkt.items()})
+    gap = analyze_gap(mkt)
+    drivers = analyze_drivers(w)
+    rows = analyze_stocks(mkt, stocks, gap)
+    dv = analyze_diversification(mkt, stocks)
+    return {
+        "generated_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+        "gap": gap, "drivers": drivers, "rolling": analyze_rolling(w), "stocks": rows, "div": dv,
+        "heat": _matrix(w[[n for n in HEAT_NAMES if n in w]].tail(52).corr()),
+        "missing": missing, "summary": _summary(gap, drivers, dv, rows),
+    }
 
 
 # ──────────────────────────────────────────────
-# 웹페이지 생성
+# 웹페이지
 # ──────────────────────────────────────────────
 
-UP = (232, 69, 60)     # 빨강 (+상관)
-DOWN = (28, 109, 208)  # 파랑 (−상관)
-UP_HEX = "#e8453c"
-DOWN_HEX = "#1c6dd0"
-SERIES_COLORS = [
-    "#ffd43b", "#ff922b", "#adb5bd",   # 자산: 금/유가/달러
-    "#e8453c", "#f06595", "#4dabf7", "#51cf66", "#9775fa",  # 주가 5개국
-]
+BLUE, ORANGE, AQUA, YELLOW = "#3987e5", "#d95926", "#199e70", "#c98500"
+UP, DOWN = "#ff7b72", "#6cb0ff"      # 한국식: 상승 빨강 / 하락 파랑 (어두운 배경용 글자색)
+_e = _html.escape
 
 
-def _cell_bg(r: float) -> str:
-    """상관계수를 배경색으로: +면 빨강계열, −면 파랑계열, 진할수록 강함"""
-    base = (26, 29, 36)  # 중립(어두운 배경)
-    target = UP if r >= 0 else DOWN
-    t = min(abs(r), 1.0)
-    rgb = tuple(round(base[k] + (target[k] - base[k]) * t) for k in range(3))
-    return f"rgb({rgb[0]},{rgb[1]},{rgb[2]})"
+def _pct(v, d=2) -> str:
+    """부호와 색이 있는 퍼센트 (입력 단위: %)"""
+    if v is None:
+        return '<span class="na">–</span>'
+    v = round(v, d) + 0.0
+    color = UP if v > 0 else (DOWN if v < 0 else "inherit")
+    return f'<span style="color:{color}">{v:+.{d}f}%</span>'
+
+
+def _num(v, d=2) -> str:
+    return '<span class="na">–</span>' if v is None else f"{v:.{d}f}"
+
+
+def _heat_html(h: dict) -> str:
+    def bg(r):
+        base, tgt = (56, 56, 56), ((200, 62, 62) if r >= 0 else (37, 105, 190))
+        return "rgb(%d,%d,%d)" % tuple(round(base[k] + (tgt[k] - base[k]) * min(abs(r), 1)) for k in range(3))
+    head = "".join(f"<th>{_e(l)}</th>" for l in h["labels"])
+    body = ""
+    for i, l in enumerate(h["labels"]):
+        tds = ""
+        for j, v in enumerate(h["m"][i]):
+            if i == j:
+                tds += '<td class="self">·</td>'
+            elif v is None:
+                tds += '<td class="na">–</td>'
+            else:
+                tds += f'<td style="background:{bg(v)}" title="{_e(l)} ↔ {_e(h["labels"][j])}: {v:.2f}">{v:.2f}</td>'
+        body += f'<tr><th class="rowh">{_e(l)}</th>{tds}</tr>'
+    return f'<div class="scroll"><table class="heat"><thead><tr><th></th>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def _gap_html(g: dict) -> str:
+    when = f"{g['target']} 한국장" if g["target"] else "다음 한국 거래일"
+    third = (f'<div class="tile"><span>실제 시초가</span><b>{_pct(g["actual"] * 100)}</b>'
+             f'<small>이후 장중 {_pct(None if g["intra"] is None else g["intra"] * 100)}</small></div>'
+             if g["actual"] is not None else
+             f'<div class="tile"><span>VIX (시장 불안)</span><b>{_num(g["vix"], 1)}</b><small>미국 {g["us_date"]} 종가</small></div>')
+    return f"""
+      <div class="tiles">
+        <div class="tile"><span>필라델피아 반도체</span><b>{_pct(g['move']['필라델피아 반도체'] * 100)}</b>
+          <small>S&amp;P500 {_pct(g['move']['S&P500'] * 100)} · 미국 {g['us_date']}</small></div>
+        <div class="tile main"><span>KOSPI 예상 시초가 ({when})</span><b>{_pct(g['pred'] * 100)}</b>
+          <small>{'방향을 말하기엔 폭이 작음 · ' if abs(g['pred']) < BIG_GAP else ''}10번 중 8번은 {g['lo'] * 100:+.1f}% ~ {g['hi'] * 100:+.1f}% 안</small></div>
+        {third}
+      </div>"""
 
 
 def generate_corr_html(data: dict, out_path: str) -> str:
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    labels = data["labels"]
+    g, dv = data["gap"], data["div"]
 
-    # 히트맵 테이블
-    head = "".join(f"<th>{l}</th>" for l in labels)
-    rows = []
-    for i, ri in enumerate(labels):
-        cells = [f'<th class="rowh">{ri}</th>']
-        for j in range(len(labels)):
-            v = data["matrix"][i][j]
-            txt_color = "#fff" if abs(v) >= 0.35 or i == j else "#cfd3da"
-            cells.append(
-                f'<td style="background:{_cell_bg(v)};color:{txt_color}">{v:.2f}</td>'
-            )
-        rows.append(f"<tr>{''.join(cells)}</tr>")
-    heatmap = f"<table class='heat'><thead><tr><th></th>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+    bucket_rows = "".join(
+        f"<tr><td>{b['label']}</td><td>{b['n']}일</td><td>{_pct(b['gap'])}</td><td>{b['gap_up']:.0f}%</td>"
+        f"<td>{_pct(b['intra'])}</td><td>{'있음' if abs(b['intra_t']) >= 2 else '없음'}</td></tr>" for b in g["buckets"])
 
-    # 정규화 비교차트용 데이터셋
-    import json
-    datasets = []
-    for idx, name in enumerate(labels):
-        datasets.append({
-            "label": name,
-            "data": data["rebased"][name]["values"],
-            "borderColor": SERIES_COLORS[idx % len(SERIES_COLORS)],
-            "borderWidth": 1.8, "pointRadius": 0, "tension": 0.2,
-        })
-    chart_labels = data["rebased"][labels[0]]["dates"]
-    chart_json = json.dumps({"labels": chart_labels, "datasets": datasets}, ensure_ascii=False)
+    badge = {"안정": ("ok", "✓"), "약하지만 일관": ("mid", "△"), "불안정": ("bad", "✕")}
+    driver_rows = "".join(
+        f"<tr><td>{_e(r['name'])}<small>{_e(r['note'])}</small></td>"
+        f"<td><span class='badge {badge[r['verdict']][0]}'>{badge[r['verdict']][1]} {r['verdict']}</span></td>"
+        f"<td>{r['full']:+.2f}</td><td>{r['y1']:+.2f}</td><td>{r['min']:+.2f} ~ {r['max']:+.2f}</td>"
+        f"<td>{r['years']}년 중 {r['same']}년</td></tr>" for r in data["drivers"])
 
-    insights_html = "".join(f"<li>{s}</li>" for s in data["insights"])
-    dynamic_html = "".join(f"<li>{s}</li>" for s in data.get("dynamic", []))
+    def stock_rows(kr):
+        return "".join(
+            f"<tr><td>{_e(r['name'])}{'' if r['days'] >= 240 else '<small>자료 ' + str(r['days']) + '일</small>'}</td>"
+            + (f"<td>{_pct(r['exp'])}</td><td>{_pct(None if r['sox_gap'] is None else r['sox_gap'] * -3)}</td>" if kr else "")
+            + f"<td>{_num(r['beta'])}</td><td>{r['vol']:.0f}%</td><td>{r['mdd']:.0f}%</td><td>{r['now_dd']:.0f}%</td></tr>"
+            for r in data["stocks"] if r["kr"] == kr)
 
-    # 롤링 상관 차트 데이터셋
-    rolling = data.get("rolling", {})
-    roll_colors = ["#4dabf7", "#f06595", "#ffa94d", "#69db7c", "#ffd43b"]
-    roll_labels, roll_datasets = [], []
-    for i, (name, rv) in enumerate(rolling.items()):
-        if not roll_labels:
-            roll_labels = rv["dates"]
-        roll_datasets.append({
-            "label": name, "data": rv["values"],
-            "borderColor": roll_colors[i % len(roll_colors)],
-            "borderWidth": 2, "pointRadius": 0, "tension": 0.25,
-        })
-    roll_window = next(iter(rolling.values()))["window"] if rolling else 60
-    roll_json = json.dumps({"labels": roll_labels, "datasets": roll_datasets}, ensure_ascii=False)
+    kr_rows, us_rows = stock_rows(True), stock_rows(False)
+    us_table = f"""
+      <h3>해외 종목 <small>베타 기준: S&amp;P500</small></h3>
+      <div class="scroll"><table class="tab"><thead><tr><th>종목</th><th>베타</th><th>연 변동성</th>
+      <th>1년 최대 낙폭</th><th>고점 대비 현재</th></tr></thead><tbody>{us_rows}</tbody></table></div>""" if us_rows else ""
 
-    # 방향별 반응 테이블
-    regime_blocks = []
-    for reg in data.get("regime", []):
-        rrows = []
-        for r in reg["rows"]:
-            upc = UP_HEX if r["up"] >= 0 else DOWN_HEX
-            dnc = UP_HEX if r["down"] >= 0 else DOWN_HEX
-            diffc = UP_HEX if r["diff"] >= 0 else DOWN_HEX
-            rrows.append(
-                f'<tr><td class="tg">{r["target"]}</td>'
-                f'<td style="color:{upc}">{r["up"]:+.2f}%</td>'
-                f'<td style="color:{dnc}">{r["down"]:+.2f}%</td>'
-                f'<td style="color:{diffc};font-weight:700">{r["diff"]:+.2f}</td></tr>'
-            )
-        regime_blocks.append(
-            f'<div class="regime"><h3>{reg["driver"]} '
-            f'<small>↑오른날 {reg["up_days"]}일 / ↓내린날 {reg["down_days"]}일</small></h3>'
-            f'<table class="rtab"><thead><tr><th>지수</th><th>오른 날</th>'
-            f'<th>내린 날</th><th>차이</th></tr></thead><tbody>{"".join(rrows)}</tbody></table></div>'
-        )
-    regime_html = "".join(regime_blocks)
+    div_html = ""
+    if dv:
+        alt_rows = "".join(f"<tr><td>{_e(r['name'])}</td><td>{_pct(r['mean'], 1)}</td>"
+                           f"<td>{dv['bad_n']}번 중 {r['up']}번</td><td>{r['corr']:+.2f}</td></tr>" for r in dv["alts"])
+        div_html = f"""
+    <section>
+      <h2>분산은 실제로 되고 있나</h2>
+      <div class="tiles">
+        <div class="tile"><span>국내 관심종목</span><b>{dv['n']}개</b><small>같은 비중 가정</small></div>
+        <div class="tile main"><span>실질 분산 효과</span><b>약 {dv['eff']:.1f}종목</b><small>종목 간 평균 상관 {dv['rho']:.2f} (최근 1년)</small></div>
+        <div class="tile"><span>급락 주간 평균</span><b>{_pct(dv['bad_mean'], 1)}</b><small>최근 5년 중 최악의 10% ({dv['bad_n']}주)</small></div>
+      </div>
+      <h3>국내 관심종목이 급락한 주에 다른 자산은</h3>
+      <p class="desc">관심종목을 같은 비중으로 담은 바구니가 가장 많이 빠진 {dv['bad_n']}주 동안의 평균 수익률입니다. 원화 투자자 기준으로 환율까지 반영했습니다.</p>
+      <div class="chartbox short"><canvas id="alts" role="img" aria-label="급락 주간의 자산별 평균 수익률"></canvas></div>
+      <details><summary>표로 보기</summary><div class="scroll"><table class="tab"><thead><tr><th>자산</th><th>급락 주 평균</th><th>오른 횟수</th><th>5년 상관</th></tr></thead><tbody>{alt_rows}</tbody></table></div></details>
+      <h3>종목끼리 얼마나 같이 움직이나 <small>최근 1년 주간</small></h3>
+      <p class="desc">숫자가 1에 가까울수록 사실상 같은 종목을 하나 더 산 것과 비슷합니다.</p>
+      {_heat_html(dv['heat'])}
+    </section>"""
 
-    html = f"""<!DOCTYPE html>
+    ro = data["rolling"]
+    payload = {
+        "buckets": {"labels": [b["label"] for b in g["buckets"]], "gap": [round(b["gap"], 2) for b in g["buckets"]],
+                    "intra": [round(b["intra"], 2) for b in g["buckets"]], "n": [b["n"] for b in g["buckets"]]},
+        "roll": {"dates": ro["dates"], "series": ro["series"]},
+        "alts": {"labels": [r["name"] for r in dv["alts"]], "v": [round(r["mean"], 2) for r in dv["alts"]]} if dv else None,
+    }
+    miss = f"<p class='desc'>데이터를 받지 못해 제외한 종목: {_e(', '.join(data['missing']))}</p>" if data["missing"] else ""
+
+    page = PAGE
+    for k, v in {
+        "TS": data["generated_at"], "SUMMARY": "".join(f"<li>{s}</li>" for s in data["summary"]),
+        "GAP": _gap_html(g), "C_SAME": f"{g['corr_same']:+.2f}", "C_SPX": f"{g['corr_spx']:+.2f}",
+        "C_SOX": f"{g['corr_sox']:+.2f}", "C_INTRA": f"{g['corr_intra']:+.2f}",
+        "HIT": f"{g['hit']:.0f}%", "NAIVE": f"{g['naive']:.0f}%", "OOS_N": f"{g['oos_n']:,}",
+        "HITBIG": f"{g['hit_big']:.0f}%", "BIGN": f"{g['big_n']:,}", "MAE": f"{g['mae']:.2f}%p",
+        "CHASE": _pct(g["chase"]) if abs(g["chase_t"]) >= 2 else f"{g['chase']:+.2f}%", "CHASEWIN": f"{g['chase_win']:.0f}%",
+        "VERDICT": ("시초가 방향은 맞히는 편이지만, 시초가에 따라 사고파는 것만으로는 의미 있는 이익이 나지 않았습니다. "
+                    "매매 신호보다는 장 시작 전 주문 가격을 점검하는 용도에 맞습니다." if abs(g["chase_t"]) < 2 else
+                    "시초가 이후에도 같은 방향의 움직임이 통계적으로 남아 있었습니다. 다만 수수료·세금과 체결 오차를 빼면 달라질 수 있습니다."),
+        "BUCKETS": bucket_rows, "DRIVERS": driver_rows, "ROLLWIN": str(ro["window"]),
+        "KRROWS": kr_rows, "USTABLE": us_table, "DIV": div_html, "HEAT": _heat_html(data["heat"]), "MISSING": miss,
+        "DATA": json.dumps(payload, ensure_ascii=False).replace("</", "<\\/"),
+        "BLUE": BLUE, "ORANGE": ORANGE, "AQUA": AQUA, "YELLOW": YELLOW,
+    }.items():
+        page = page.replace(f"@@{k}@@", v)
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(page)
+    return out_path
+
+
+PAGE = """<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>자산·환율·주가 상관관계 분석</title>
+<title>증시 상관관계 — 투자 판단용</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
-  :root {{ --bg:#0f1115; --card:#1a1d24; --line:#272b34; --txt:#e6e8eb; --sub:#9aa0ab; }}
-  * {{ box-sizing:border-box; }}
-  body {{ margin:0; background:var(--bg); color:var(--txt);
-         font-family:-apple-system,'Segoe UI','Malgun Gothic',sans-serif; }}
-  header {{ padding:22px 18px 6px; }}
-  header h1 {{ margin:0; font-size:22px; }}
-  header .ts {{ color:var(--sub); font-size:13px; margin-top:4px; }}
-  main {{ padding:8px 14px 40px; max-width:1000px; margin:0 auto; }}
-  section {{ margin-top:22px; background:var(--card); border:1px solid var(--line);
-            border-radius:14px; padding:16px; }}
-  h2 {{ font-size:16px; margin:0 0 12px; }}
-  .desc {{ color:var(--sub); font-size:13px; margin:-6px 0 14px; line-height:1.6; }}
-  .heat {{ border-collapse:collapse; width:100%; font-size:12px; }}
-  .heat th, .heat td {{ padding:7px 6px; text-align:center; }}
-  .heat thead th {{ color:var(--sub); font-weight:600; font-size:11px;
-                   border-bottom:1px solid var(--line); }}
-  .heat .rowh {{ color:var(--sub); text-align:right; padding-right:10px;
-                white-space:nowrap; font-weight:600; font-size:11px; }}
-  .heat td {{ border-radius:4px; font-variant-numeric:tabular-nums; }}
-  .legend {{ display:flex; align-items:center; gap:8px; margin-top:12px;
-            font-size:12px; color:var(--sub); }}
-  .bar {{ height:10px; width:160px; border-radius:5px;
-         background:linear-gradient(90deg, rgb(28,109,208), #1a1d24, rgb(232,69,60)); }}
-  ul.insights {{ margin:0; padding-left:18px; line-height:1.9; font-size:14px; }}
-  .chartbox {{ height:340px; }}
-  .regimes {{ display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }}
-  .regime h3 {{ font-size:14px; margin:0 0 8px; }}
-  .regime h3 small {{ color:var(--sub); font-weight:400; font-size:11px; margin-left:6px; }}
-  .rtab {{ width:100%; border-collapse:collapse; font-size:12px; }}
-  .rtab th {{ color:var(--sub); font-weight:600; font-size:11px; text-align:right;
-             padding:5px 6px; border-bottom:1px solid var(--line); }}
-  .rtab th:first-child {{ text-align:left; }}
-  .rtab td {{ padding:5px 6px; text-align:right; font-variant-numeric:tabular-nums; }}
-  .rtab td.tg {{ text-align:left; color:var(--txt); }}
-  footer {{ text-align:center; color:var(--sub); font-size:12px; padding:20px; }}
-  a {{ color:#4dabf7; }}
+  :root { color-scheme:dark; --bg:#0f1115; --card:#1a1d24; --line:#2b303a; --txt:#e6e8eb; --sub:#a3a9b4; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); line-height:1.6; word-break:keep-all;
+         font-family:-apple-system,'Segoe UI','Malgun Gothic',sans-serif; }
+  header, main { max-width:960px; margin:0 auto; padding:0 14px; }
+  header { padding-top:22px; }
+  h1 { margin:0; font-size:22px; }
+  .ts, .desc { color:var(--sub); font-size:13px; }
+  a { color:#6cb0ff; } .back { display:inline-block; margin-top:8px; font-size:13px; text-decoration:none; }
+  section { margin-top:18px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 16px; }
+  h2 { font-size:17px; margin:0 0 6px; }
+  h3 { font-size:14px; margin:24px 0 4px; } h3 small { color:var(--sub); font-weight:400; margin-left:6px; }
+  .desc { margin:0 0 12px; }
+  .sum { margin:8px 0 0; padding-left:20px; font-size:14px; } .sum li { margin:7px 0; }
+  .tiles { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); margin:12px 0; }
+  .tile { background:#13161c; border-radius:10px; padding:12px 14px; }
+  .tile.main { outline:1px solid #3b4454; }
+  .tile span { font-size:12px; color:var(--sub); } .tile b { display:block; font-size:24px; line-height:1.35; }
+  .tile b span { font-size:inherit; } .tile small { color:var(--sub); font-size:12px; } .tile small span { font-size:inherit; }
+  .chartbox { height:290px; margin:10px 0; } .chartbox.short { height:220px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+  .tab th, .tab td { padding:8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .tab th { color:var(--sub); font-weight:600; font-size:12px; }
+  .tab th:first-child, .tab td:first-child { text-align:left; }
+  .tab th:first-child, .tab td:first-child { position:sticky; left:0; background:var(--card); }
+  .tab td small { display:block; color:var(--sub); font-size:11px; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid; }
+  .ok { color:#5fd07a; } .mid { color:#f0b93a; } .bad { color:#f18a59; } .na { color:var(--sub); }
+  .heat th { color:var(--sub); font-weight:500; font-size:11px; padding:4px; min-width:46px; }
+  .heat .rowh { text-align:right; white-space:nowrap; position:sticky; left:0; background:var(--card); padding-right:8px; }
+  .heat td { text-align:center; font-size:12px; padding:7px 4px; border:1px solid var(--card); color:#fff; }
+  .heat td.self, .heat td.na { color:var(--sub); }
+  details { margin-top:12px; } summary { cursor:pointer; color:#6cb0ff; font-size:13px; }
+  dl { font-size:13px; margin:8px 0 0; } dt { font-weight:600; margin-top:8px; } dd { margin:0; color:var(--sub); }
+  footer { max-width:960px; margin:0 auto; color:var(--sub); font-size:12px; padding:20px 14px 40px; }
 </style>
 </head>
 <body>
   <header>
-    <h1>🔗 자산·환율·주가 상관관계</h1>
-    <div class="ts">{data['generated_at']} 기준 · 최근 1년 · 공통 거래일 {data['period_days']}일 · 일간 수익률 기준</div>
+    <h1>증시 상관관계 — 투자 판단용</h1>
+    <div class="ts">@@TS@@ (한국시간) 계산 · 최근 5년 자료</div>
+    <a class="back" href="index.html">← 시황으로</a>
   </header>
   <main>
     <section>
-      <h2>📌 핵심 해설</h2>
-      <ul class="insights">{insights_html}</ul>
+      <h2>지금 데이터가 말하는 것</h2>
+      <ul class="sum">@@SUMMARY@@</ul>
     </section>
 
     <section>
-      <h2>🔬 상관관계는 고정이 아니다 — 동적 분석</h2>
-      <p class="desc">상관계수는 시장 국면에 따라 계속 변합니다. 아래는 자산·환율의 움직임이
-      지수에 어떻게 작용했는지에 대한 자동 해설입니다.</p>
-      <ul class="insights">{dynamic_html}</ul>
+      <h2>밤사이 미국장으로 본 한국 시초가</h2>
+      @@GAP@@
+      <p class="desc">같은 날짜의 S&amp;P500과 KOSPI를 비교하면 상관이 @@C_SAME@@뿐입니다. 한국장이 먼저 닫히기 때문입니다.
+      전날 밤 미국장과 다음 날 시초가로 맞추면 S&amp;P500 @@C_SPX@@, 필라델피아 반도체 <b>@@C_SOX@@</b>로 올라갑니다.
+      반면 시초가 이후 장중 흐름과의 상관은 @@C_INTRA@@입니다.</p>
+
+      <h3>미국 반도체지수가 이만큼 움직인 다음 날, KOSPI는</h3>
+      <div class="chartbox"><canvas id="buckets" role="img" aria-label="필라델피아 반도체지수 등락 구간별 KOSPI 시초가 갭과 장중 수익률"></canvas></div>
+      <details><summary>표로 보기</summary><div class="scroll"><table class="tab"><thead><tr><th>미국 반도체 등락</th><th>표본</th>
+      <th>시초가 평균</th><th>상승 출발 비율</th><th>시초가→종가 평균</th><th>장중 효과의 통계적 의미</th></tr></thead><tbody>@@BUCKETS@@</tbody></table></div></details>
+
+      <h3>이 예측, 믿을 만한가 <small>매일 그 전 자료만으로 예측한 @@OOS_N@@일의 성적</small></h3>
+      <div class="tiles">
+        <div class="tile"><span>시초가 방향 적중</span><b>@@HIT@@</b><small>항상 한쪽만 찍으면 @@NAIVE@@</small></div>
+        <div class="tile"><span>예상 폭 0.3% 이상인 날</span><b>@@HITBIG@@</b><small>@@BIGN@@일 · 평균 오차 @@MAE@@ (전체)</small></div>
+        <div class="tile"><span>시초가에 따라가면</span><b>@@CHASE@@</b><small>종가까지 하루 평균 · 이익 난 날 @@CHASEWIN@@</small></div>
+      </div>
+      <p class="desc">@@VERDICT@@</p>
     </section>
 
     <section>
-      <h2>📉 상관관계 시간 변화 (이동 {roll_window}일 상관)</h2>
-      <p class="desc">자산·환율과 지수의 상관이 시간에 따라 어떻게 강해지고 약해졌는지.
-      <b>0선 위</b>는 동조(같은 방향), <b>0선 아래</b>는 역행(반대 방향). 선이 0을 넘나들면 관계가 뒤집힌 것.</p>
-      <div class="chartbox"><canvas id="roll"></canvas></div>
+      <h2>어떤 지표를 믿어도 되나</h2>
+      <p class="desc">KOSPI와의 주간 상관을 1년씩 나눠, 관계의 방향이 매년 유지됐는지 확인했습니다. 함께 움직이는 정도를 보는 표이며, 미리 알려주는 신호는 아닙니다.</p>
+      <div class="scroll"><table class="tab"><thead><tr><th>지표</th><th>판정</th><th>5년 상관</th><th>최근 1년</th><th>연도별 범위</th><th>방향 유지</th></tr></thead><tbody>@@DRIVERS@@</tbody></table></div>
+      <h3>KOSPI와의 관계 변화 <small>최근 @@ROLLWIN@@주 기준 상관</small></h3>
+      <p class="desc">선이 0을 자주 넘나드는 지표는 방향을 판단하는 근거로 쓰기 어렵습니다.</p>
+      <div class="chartbox"><canvas id="roll" role="img" aria-label="KOSPI와 주요 지표의 이동 상관 추이"></canvas></div>
     </section>
 
     <section>
-      <h2>⚖️ 자산·환율 방향별 지수 반응</h2>
-      <p class="desc">해당 자산/환율이 <b>오른 날</b>과 <b>내린 날</b>, 각 지수의 평균 일간수익률입니다.
-      '차이'(오른날−내린날)가 <span style="color:{DOWN_HEX}">음수</span>면 그 자산 강세가 증시에 부담,
-      <span style="color:{UP_HEX}">양수</span>면 호재 경향.</p>
-      <div class="regimes">{regime_html}</div>
+      <h2>관심종목의 위험 크기</h2>
+      <p class="desc">같은 금액을 넣어도 흔들리는 폭은 종목마다 다릅니다. 변동성이 두 배인 종목은 절반만 담아야 위험이 비슷해집니다.</p>
+      <h3>국내 종목 <small>베타 기준: KOSPI</small></h3>
+      <div class="scroll"><table class="tab"><thead><tr><th>종목</th><th>예상 시초가</th><th>미 반도체 −3%일 때</th><th>베타</th><th>연 변동성</th><th>1년 최대 낙폭</th><th>고점 대비 현재</th></tr></thead><tbody>@@KRROWS@@</tbody></table></div>
+      @@USTABLE@@
+      @@MISSING@@
     </section>
-
+    @@DIV@@
     <section>
-      <h2>🌡️ 상관계수 히트맵</h2>
-      <p class="desc">두 대상이 같은 날 함께 오르내린 정도(−1 ~ +1). +1에 가까울수록(빨강) 동조,
-      −1에 가까울수록(파랑) 역행, 0에 가까우면(어두움) 무관.</p>
-      {heatmap}
-      <div class="legend"><span>-1 역행</span><span class="bar"></span><span>+1 동조</span></div>
-    </section>
-
-    <section>
-      <h2>📈 정규화 비교 (시작일=100)</h2>
-      <p class="desc">모든 대상을 1년 전 100으로 맞춰 상대 변화율을 겹쳐 본 차트. 선들이 같이 움직이면 양의 상관.</p>
-      <div class="chartbox"><canvas id="cmp"></canvas></div>
+      <h2>시장 전체 상관표</h2>
+      <p class="desc">최근 1년 주간 수익률. 빨강은 같은 방향, 파랑은 반대 방향, 회색에 가까울수록 관계가 없습니다.</p>
+      @@HEAT@@
+      <details><summary>용어와 계산 방법</summary>
+        <dl>
+          <dt>예상 시초가</dt><dd>최근 250거래일 동안 미국 반도체지수 등락과 다음 날 시초가의 관계를 직선으로 맞춘 값입니다. 한국장이 닫힌 뒤 나온 뉴스나 실적은 반영하지 못합니다.</dd>
+          <dt>베타</dt><dd>기준 지수가 1% 움직일 때 종목이 평균 몇 % 움직였는지 (최근 1년 주간).</dd>
+          <dt>연 변동성</dt><dd>하루 등락폭을 1년으로 환산한 값. 클수록 많이 흔들립니다.</dd>
+          <dt>실질 분산 효과</dt><dd>종목들이 함께 움직이는 정도를 감안하면 서로 무관한 종목 몇 개를 가진 것과 같은지를 나타냅니다.</dd>
+          <dt>한계</dt><dd>지금 관심종목을 과거로 거슬러 계산해, 그동안 잘 살아남은 종목 쪽으로 결과가 치우칠 수 있습니다. 과거의 관계가 앞으로도 유지된다는 보장은 없습니다.</dd>
+        </dl></details>
     </section>
   </main>
-  <footer>데이터: Yahoo Finance · 상관관계는 인과관계가 아닙니다 · 투자 판단의 책임은 본인에게</footer>
+  <footer>데이터: Yahoo Finance (지연 시세) · 과거 통계이며 특정 종목의 매수·매도 권유가 아닙니다 · 투자 판단과 책임은 본인에게 있습니다</footer>
 
 <script>
-const ROLL = {roll_json};
-new Chart(document.getElementById('roll'), {{
-  type:'line',
-  data: ROLL,
-  options: {{
-    responsive:true, maintainAspectRatio:false,
-    interaction:{{ mode:'index', intersect:false }},
-    plugins:{{ legend:{{ labels:{{ color:'#cfd3da', boxWidth:12, font:{{size:11}} }} }} }},
-    scales:{{
-      x:{{ ticks:{{ color:'#6b7280', maxTicksLimit:8, font:{{size:10}} }}, grid:{{ color:'#1c1f27' }} }},
-      y:{{ min:-1, max:1,
-          ticks:{{ color:'#6b7280', font:{{size:10}}, stepSize:0.5 }},
-          grid:{{ color:(c)=> c.tick.value===0 ? '#5b6472' : '#1c1f27' }} }}
-    }}
-  }}
-}});
+const D = @@DATA@@, SUB = '#a3a9b4', GRID = '#2b303a', TXT = '#e6e8eb';
+const C = ['@@BLUE@@', '@@ORANGE@@', '@@AQUA@@', '@@YELLOW@@'];
+Chart.defaults.animation = false; Chart.defaults.color = SUB; Chart.defaults.font.size = 12;
+Chart.defaults.font.family = "-apple-system,'Segoe UI','Malgun Gothic',sans-serif";
+const pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2) + '%';
+const zero = c => c.tick.value === 0 ? '#6b7382' : GRID;
+const legend = { position:'top', align:'start', labels:{ color:TXT, boxWidth:12, boxHeight:12 } };
 
-const CMP = {chart_json};
-new Chart(document.getElementById('cmp'), {{
-  type:'line',
-  data: CMP,
-  options: {{
-    responsive:true, maintainAspectRatio:false,
-    interaction:{{ mode:'index', intersect:false }},
-    plugins:{{ legend:{{ labels:{{ color:'#cfd3da', boxWidth:12, font:{{size:11}} }} }} }},
-    scales:{{
-      x:{{ ticks:{{ color:'#6b7280', maxTicksLimit:8, font:{{size:10}} }},
-          grid:{{ color:'#1c1f27' }} }},
-      y:{{ ticks:{{ color:'#6b7280', font:{{size:10}} }}, grid:{{ color:'#1c1f27' }} }}
-    }}
-  }}
-}});
+// 막대 끝에 값을 적는다
+const barLabels = { id:'barLabels', afterDatasetsDraw(ch) {
+  const x = ch.ctx, hor = ch.options.indexAxis === 'y'; x.save(); x.fillStyle = TXT; x.font = '11px sans-serif';
+  ch.data.datasets.forEach((ds, i) => { if (!ch.isDatasetVisible(i) || (i > 0 && ch.width < 600)) return;  // 좁은 화면은 첫 계열만 표기
+    ch.getDatasetMeta(i).data.forEach((b, k) => { const v = ds.data[k], up = v >= 0;
+      if (hor) { x.textAlign = up ? 'left' : 'right'; x.textBaseline = 'middle'; x.fillText(pct(v), b.x + (up ? 6 : -6), b.y); }
+      else { x.textAlign = 'center'; x.textBaseline = up ? 'bottom' : 'top'; x.fillText(pct(v).replace('%',''), b.x, b.y + (up ? -3 : 3)); } }); });
+  x.restore(); } };
+
+const bar = (label, data, color) => ({ label, data, backgroundColor:color, borderRadius:4, maxBarThickness:24 });
+new Chart('buckets', { type:'bar', plugins:[barLabels],
+  data:{ labels:D.buckets.labels.map(l => l.split(' ')), datasets:[ bar('시초가 (전일 종가 대비)', D.buckets.gap, C[0]), bar('장중 (시초가→종가)', D.buckets.intra, C[1]) ] },
+  options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
+    plugins:{ legend, tooltip:{ callbacks:{ title:i => '미국 반도체 ' + D.buckets.labels[i[0].dataIndex], label:c => ' ' + c.dataset.label + ': ' + pct(c.raw), footer:i => '표본 ' + D.buckets.n[i[0].dataIndex] + '일' } } },
+    scales:{ x:{ grid:{ display:false }, ticks:{ maxRotation:0, autoSkip:false } }, y:{ grace:'12%', grid:{ color:zero }, ticks:{ callback:v => v + '%' } } } } });
+
+new Chart('roll', { type:'line',
+  data:{ labels:D.roll.dates, datasets:Object.entries(D.roll.series).map(([n, v], i) => ({ label:n, data:v, borderColor:C[i], backgroundColor:C[i], borderWidth:2, pointRadius:0, pointHoverRadius:4, tension:.2 })) },
+  options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
+    plugins:{ legend, tooltip:{ callbacks:{ label:c => ' ' + c.dataset.label + ': ' + c.raw.toFixed(2) } } },
+    scales:{ x:{ grid:{ display:false }, ticks:{ maxTicksLimit:6, maxRotation:0, callback(v) { return this.getLabelForValue(v).slice(2, 7).replace('-', '.'); } } },
+             y:{ min:-1, max:1, ticks:{ stepSize:.5 }, grid:{ color:zero } } } } });
+
+if (D.alts) new Chart('alts', { type:'bar', plugins:[barLabels],
+  data:{ labels:D.alts.labels, datasets:[ bar('급락 주 평균', D.alts.v, C[0]) ] },
+  options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label:c => ' ' + pct(c.raw) } } },
+    scales:{ y:{ grid:{ display:false }, ticks:{ color:TXT } }, x:{ grace:'25%', grid:{ color:zero }, ticks:{ callback:v => v + '%' } } } } });
 </script>
 </body>
-</html>"""
+</html>
+"""
 
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(html)
-    return out_path
-
-
-# ──────────────────────────────────────────────
-# 메인
-# ──────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print("상관관계 분석 중... (1년치 데이터 수집)")
     data = analyze()
-    print(f"공통 거래일: {data['period_days']}일\n")
-
-    # 상관행렬 콘솔 출력
-    labels = data["labels"]
-    print("    " + "  ".join(f"{l[:6]:>6}" for l in labels))
-    for i, row in enumerate(data["matrix"]):
-        print(f"{labels[i][:6]:>6} " + "  ".join(f"{v:>6.2f}" for v in row))
-
-    print("\n핵심 해설:")
-    for s in data["insights"]:
-        print("  - " + s.replace("<b>", "").replace("</b>", ""))
-
-    out = generate_corr_html(data, os.path.join(BASE_DIR, "docs", "correlation.html"))
-    print(f"\n웹페이지 생성: {out}")
+    for s in data["summary"]:
+        print("- " + s.replace("<b>", "").replace("</b>", ""))
+    print("생성:", generate_corr_html(data, os.path.join(BASE_DIR, "docs", "correlation.html")))

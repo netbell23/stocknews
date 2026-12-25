@@ -39,10 +39,10 @@
         {"name": "SK하이닉스", "ticker": "000660.KS"},
         {"name": "SK스퀘어", "ticker": "402340.KS"},
         {"name": "한미반도체", "ticker": "042700.KS"},
-        {"name": "리노공업", "ticker": "058470.KS"},
+        {"name": "리노공업", "ticker": "058470.KQ"},
         {"name": "DB하이텍", "ticker": "000990.KS"},
-        {"name": "원익IPS", "ticker": "240810.KS"},
-        {"name": "이오테크닉스", "ticker": "039030.KS"}
+        {"name": "원익IPS", "ticker": "240810.KQ"},
+        {"name": "이오테크닉스", "ticker": "039030.KQ"}
       ]
     },
     {

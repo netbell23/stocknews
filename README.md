@@ -41,7 +41,7 @@
 - **원자재**: WTI 국제유가, 금
 - **반도체**: 삼성전자, SK하이닉스, 한미반도체, 리노공업, DB하이텍, 원익IPS, 이오테크닉스
 - **해외 종목**: 엔비디아(NVDA), 테슬라(TSLA), 알파벳(GOOGL)
-- **상관관계 분석**: 금·유가·달러(환율)와 미국·일본·한국·중국·유럽 증시의 1년 수익률 상관계수
+- **상관관계 분석**: 밤사이 미국장→한국 시초가 예측과 성적표, 지표별 신뢰도, 관심종목 위험(베타·변동성·낙폭), 분산 효과
 - **주요 이슈 정리**: 변곡점 자동감지 + 다가오는 실적 발표 일정 + 국내/글로벌/지정학 뉴스 헤드라인
 - **제작지원 공고**: KOCCA·NIPA·RAPA 사업공고에서 영상·인터랙티브·게임·AI 제작지원 키워드 매칭 공고 수집
 
@@ -54,7 +54,7 @@
 |------|------|
 | `stock_alert.py` | 데이터 수집 + 카톡 전송 (토큰 자동 갱신) + 페이지 생성/배포 호출 |
 | `web_page.py` | Chart.js 그래프 웹페이지(`docs/index.html`) 생성 |
-| `correlation.py` | 금·유가·환율 vs 5개국 증시 상관관계 분석 → `docs/correlation.html` (단독 실행 가능) |
+| `correlation.py` | 투자 판단용 상관관계 분석 → `docs/correlation.html` (관심종목은 `docs/watchlist.json` 기준, 단독 실행 가능) |
 | `issues.py` / `issues_page.py` | 변곡점·실적일정·뉴스 수집 → `docs/issues.html` (무료, Google News RSS) |
 | `gov_notices.py` | KOCCA·NIPA·RAPA 사업공고 스크래핑 + 키워드 필터 (영상·게임·AI 제작지원) |
 | `publish.py` | `docs/` 변경분을 GitHub 에 자동 커밋·푸시 (best-effort) |
