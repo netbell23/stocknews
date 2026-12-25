@@ -6,8 +6,8 @@
 ```
  [레이반 디스플레이]            [안드로이드 앱]                [작업 PC]
   600x600 네이티브 HUD    ←DAT→  SpeechRecognizer(STT)          server.py
-  뉴럴밴드 제스처                TextToSpeech(TTS)      ←HTTP→   └ claude.exe -p (영속 세션)
-  (Display / Inputs / Speech)    포그라운드 서비스                 stdin/stdout JSON
+  화면 버튼 + 마이크            TextToSpeech(TTS)      ←HTTP→   └ claude.exe -p (영속 세션)
+  (뉴럴밴드 핀치로 누름)         포그라운드 서비스                 stdin/stdout JSON
 ```
 
 클라이언트는 둘 중 하나를 쓴다.
@@ -15,8 +15,8 @@
 | | 안드로이드 앱 (`android/`) | 웹 PWA (`web/`) |
 |---|---|---|
 | 글래스 HUD | **네이티브 DAT** (HTTPS 불필요) | 웹앱 등록 필요 (정식 HTTPS 터널 필수) |
-| 뉴럴밴드 제스처 | **네이티브 Inputs API** | 화살표 키로만 |
-| 마이크 | 안드로이드 STT (+글래스 온디바이스 STT 실험) | Web Speech (보안 컨텍스트 필수) |
+| 글래스에서 조작 | **HUD 버튼**(정식 API) + 제스처(실험) | 화살표 키로만 |
+| 마이크 | **글래스 마이크** → 안드로이드 한국어 STT, 없으면 폰 마이크 | Web Speech (보안 컨텍스트 필수) |
 | 백그라운드 | 포그라운드 서비스로 유지 | 화면 켜둬야 함 |
 | 설치 | APK | 주소만 열면 끝 |
 
@@ -25,52 +25,42 @@
 
 ---
 
-## 1. 메타 API 현황 (2026-11 확인, DAT **1.0.1**)
+## 1. 메타 SDK 현황 (2026-12-25 확인, DAT **1.2.0**)
 
-실제 AAR 을 Maven Central 에서 받아 `javap` 로 공개 API 를 떠서 확인한 내용이다.
-`glass-minutes` / `glass-interpreter` 시절(0.9.0)의 제약 중 **세 가지가 풀렸다.**
+| 모듈 | 상태 | 이 앱에서 쓰는 법 |
+|---|---|---|
+| `mwdat-core` | 정식 | 등록·기기 감시·세션 |
+| `mwdat-display` | 정식 | HUD 와 **그 안의 버튼**. 기본 조작 수단 |
+| `mwdat-inputs` | 실험 | 제스처 직접 수신. 설정에서 켤 때만 |
+| `mwdat-speech` | 실험 | 글래스 자체 받아쓰기. 설정에서 고를 때만 |
+| `mwdat-mockdevice` | 도구 | 글래스 없이 폰에서 HUD 미리보기 (디버그 빌드만) |
 
-| 모듈 | 좌표 | 상태 | 이 프로젝트에서 쓰는 법 |
-|---|---|---|---|
-| core | `com.meta.wearable:mwdat-core:1.0.1` | 정식 | `Wearables.initialize / createSession / startRegistration` |
-| display | `mwdat-display` | 정식 | `session.addDisplay()` → `display.sendContent { }` (suspend, 전체 교체) |
-| inputs | `mwdat-inputs` | **beta** | `session.addInputs()` → `inputs.events: Flow<InputEvent>` |
-| speech | `mwdat-speech` | **experimental** | `session.addSpeech()` → `speech.start()`, `transcriptions` |
-| motion / camera / mockdevice | `mwdat-motion` 등 | — | 안 씀 |
+전부 Maven Central 에 있어 토큰이 필요 없다.
 
-### 0.9.0 대비 바뀐 것
+### 준비물 (하나라도 빠지면 연결되지 않는다)
 
-1. **Maven Central 로 이사했다.** GitHub Packages 개인 토큰(`read:packages`)이 더 이상 필요 없다.
-   `settings.gradle.kts` 에 `mavenCentral()` 하나면 끝이다.
-2. **뉴럴 밴드 제스처가 네이티브 앱에 열렸다.** 예전에는 "Web Apps 런타임 전용"이었다.
-   이제 `InputEvent.Nav(UP/DOWN/LEFT/RIGHT)` / `Select` / `Capture(SHORT_PRESS·HOLD·DOUBLE_PRESS)` /
-   `Button` / `Drag` 를 `InputSource.NEURAL_BAND`·`CAPTOUCH` 등에서 직접 받는다.
-   → **웹앱 경로 없이 글래스를 조작**할 수 있게 됐다. 사용자 권한 요청도 없다.
-3. **글래스 온디바이스 받아쓰기가 생겼다.** `TranscriptionResult(text, isFinal, confidence)` 가
-   부분/최종 결과로 흘러온다. HFP 8kHz 로 내려갈 필요가 없다.
+- **Meta Ray-Ban Display**. 화면 없는 Ray-Ban Meta 는 HUD 없이 음성(블루투스)만 된다.
+- 폰의 **Meta AI 앱 302 이상**, 글래스 **펌웨어 130 이상**
+- Meta AI 앱의 **개발자 모드**
+- 2026-12-09 부터 [Wearables Developer Center](https://wearables.developer.meta.com/) 계정은
+  **본인(또는 사업자) 인증**을 마치고 테스트 계정을 지정해야 한다.
 
-### 그래도 남은 제약 (설계에 반영함)
+개발자 모드에서는 앱 ID 와 Client Token 이 모두 `0` 이면 된다(이미 그렇게 들어 있다).
+다른 사람에게 배포할 때만 개발자 센터의 값을 `android/local.properties` 에 넣고 다시 빌드한다.
 
-- **Speech 는 experimental, 개발·베타 채널 전용**이라 이걸 쓰는 앱은 **배포할 수 없다.**
-  그래서 앱 기본값은 **폰 마이크**이고, 글래스 마이크는 설정의 체크박스로 켜는 실험 기능이다.
-- **Speech 의 언어는 고를 수 없다.** API 가 주는 건 읽기 전용 `locale: StateFlow<String>` 뿐이다.
-  한국어가 되는지는 실기기에서 확인해야 한다 — **안 되면 폰 STT 로 돌아오면 된다.**
-- **Inputs 는 beta.** 한 손가락 탭(세션 일시정지)과 탭&홀드(세션 종료)는 **기기가 가져가고
-  앱에 오지 않는다.** 그래서 "말하기"는 **더블탭/핀치(= `Select`)** 에 걸었다.
-  실기기에서 `Back` 은 아직 오지 않고, 이벤트 버퍼는 64개라 밀리면 오래된 것부터 버린다.
-- **Display 는 호출마다 전체 교체**(증분 없음), 600×600, 20초 dim / 25초 sleep.
-  블루투스 대역폭 때문에 과하게 밀면 느려진다 → 앱에서 **CONFLATED 채널 + 최소 350ms 간격**으로
-  최신 한 장만 보낸다.
-- 디스플레이 세션은 **Meta AI 앱 + 펌웨어 업데이트 + Dev Mode** 가 있어야 시작된다.
-  설치 중(5~10초) Meta AI 앱을 열어 둬야 한다.
-- DAT 1.0.1 은 **Kotlin 2.2 메타데이터**로 빌드돼 있다. Kotlin 2.0.x 컴파일러로는
-  `Internal compiler error` 가 난다 → 이 프로젝트는 Kotlin 2.2.20 을 쓴다.
+### 실기기 때문에 코드에 박아 둔 규칙
+
+- `Wearables.initialize` 는 **블루투스 권한을 받은 뒤**에 부른다.
+- 세션의 `STOPPED` 는 되살릴 수 없다 → 늘 **새 세션**을 만든다. 벗기·접기·꺼짐에서 스스로 돌아오고
+  간격은 2초에서 60초까지 벌어진다. **글래스에서 직접 끝낸 세션은 자동으로 되살리지 않는다.**
+- 화면은 `DisplayState.STARTED` 일 때만 보낸다. 실패는 예외가 아니라 `DatResult` 로 온다.
+- HUD 는 호출마다 전체 교체라 350ms 간격으로 최신 한 장만 보낸다.
+- 제스처를 켜면 HUD 버튼을 감춘다. 둘 다 두면 핀치 한 번이 두 번 처리된다.
+- 자체 받아쓰기는 시작 1분 뒤 말없이 멈추는 알려진 문제가 있어 50초에서 끊는다.
+- DAT 1.2.0 은 compileSdk 36 과 AGP 8.9.1 이상, Kotlin 2.2 이상을 요구한다.
 
 출처: [DAT Android 저장소](https://github.com/meta/meta-wearables-dat-android) ·
-[Inputs 문서](https://wearables.developer.meta.com/docs/develop/dat/inputs/) ·
-[Speech 문서](https://wearables.developer.meta.com/docs/develop/dat/speech/) ·
-[Display 개요](https://wearables.developer.meta.com/docs/develop/dat/display-overview/) ·
-[Wearables 개발자 센터](https://developers.meta.com/wearables/)
+[개발자 센터 문서](https://wearables.developer.meta.com/docs/)
 
 ---
 
@@ -80,7 +70,8 @@
 | 기능 | 구현 |
 |---|---|
 | 한국어 받아쓰기 | 안드로이드 `SpeechRecognizer` (`ko-KR`), 부분 결과 표시 |
-| 글래스 마이크 | DAT `Speech` (실험, 기본 꺼짐) — 켜면 안경이 직접 받아쓴다 |
+| 글래스 마이크 | 듣는 동안만 글래스를 블루투스 마이크로 잡아 위 인식기에 넣는다. 이어폰은 건드리지 않는다 |
+| 글래스 자체 받아쓰기 | DAT `Speech` (실험). 실패하면 폰 인식기로 자동 전환 |
 | 개발 용어 보정 | 앱 내 사전(깃허브→GitHub, 피알→PR …) + **모델 쪽 2차 교정** |
 | 제어어 분리 | "중단/취소/스톱" 은 서버로 안 보내고 **앱에서 즉시** 처리 |
 | 연속 대화 | TTS 가 끝나는 순간 마이크를 다시 연다 |
@@ -99,20 +90,23 @@
 |---|---|
 | 명령 전송 | `POST /api/say` |
 | 실시간 결과 | SSE `/api/events` — 도구 호출·부분 응답·완료가 흐른다 |
+| 전송 실패 안내 | PC 에 못 보내면 화면과 **소리로** 알린다 |
 | 재접속 복구 | 이벤트 id + 링버퍼 400개. 끊기면 `since` 로 놓친 것만 받는다 |
 | 백그라운드 유지 | 포그라운드 서비스(`microphone|connectedDevice`) |
 | 멀티 프로젝트 | 디렉터리별 독립 세션, 드롭다운으로 전환 |
 | 인증 | 공유 토큰(`?k=`) — 없으면 401 |
 | 감사 로그 | `logs/YYYY-MM-DD.jsonl` 에 모든 발화·턴·비용 |
 
-### 글래스 HUD / 제스처
-| | 동작 |
+### 글래스 HUD
+| 상태 | 화면 버튼 (첫 번째에 초점) |
 |---|---|
-| 화면 | 상태 · 프로젝트 / 한 줄 보고(HEADING) / 현재 도구(META) |
-| 더블탭 · 핀치 (`Select`) | 말하기 토글 |
-| 좌 (`Nav.LEFT`) | 진행 중인 작업 중단 |
-| 우 (`Nav.RIGHT`) | 마지막 보고 다시 띄우기 |
-| 캡처 버튼 | 중단 |
+| 대기 | **말하기** · 다시 듣기 |
+| 듣는 중 | **끝내기** · 취소 |
+| 읽는 중 | **그만 읽기** |
+| 작업 중 | **말하기** · 중단 |
+
+뉴럴밴드로 고르고 핀치로 누른다. 버튼은 "토글"이 아니라 한 가지 뜻만 갖는다.
+설정에서 **제스처(실험)** 를 켜면 버튼 대신 핀치 = 말하기, ← = 중단, → = 다시 듣기, 캡처 버튼 = 중단.
 
 ### Claude Code 실행 (서버)
 - `claude -p --input-format stream-json --output-format stream-json` 으로 **한 번 띄워두고 계속 쓴다.**
@@ -153,7 +147,7 @@ New-NetFirewallRule -DisplayName "Glass Coder" -Direction Inbound -Protocol TCP 
 powershell -ExecutionPolicy Bypass -File D:\git\stocknews\glass-coder\android\tools\build.ps1
 ```
 
-산출물: `android/app/build/outputs/apk/debug/app-debug.apk` (약 37MB)
+산출물: `android/app/build/outputs/apk/debug/app-debug.apk` (약 31MB). 테스트는 `build.ps1 -Test`.
 
 설치:
 
@@ -164,18 +158,19 @@ D:\tools\android-sdk\platform-tools\adb.exe install -r D:\git\stocknews\glass-co
 앱을 열고 **설정** 에서 서버 주소(`http://<PC IP>:8801`)와 토큰을 넣고 **저장하고 연결**.
 마이크·알림 권한을 허용하면 바로 쓸 수 있다. 여기까지가 **글래스 없이** 되는 전부다.
 
-### ④ 글래스 연결 (선택)
+### ④ 글래스 연결
 
-1. [Wearables Developer Center](https://developers.meta.com/wearables/) 에서 앱을 등록하고
-   숫자 **App ID** 를 받는다.
-2. `android/local.properties` 의 `dat_application_id=` 에 넣고 다시 빌드한다.
-   (매니페스트 `com.meta.wearable.mwdat.APPLICATION_ID` 로 들어간다.)
-3. 폰에 **Meta AI 앱**을 깔고 글래스를 페어링한 뒤 **Dev Mode** 를 켠다
-   (설정 → App Info → 버전 5회 탭).
-4. 앱 설정의 **글래스 등록** 을 누르면 Meta AI 앱의 등록 플로우가 뜬다.
-   끝나면 상단에 `글래스 ●` 가 켜지고 HUD 가 뜬다.
-5. 글래스 마이크로 받아쓰고 싶으면 설정의 체크박스를 켠다 — **실험 기능**이고
-   한국어 지원 여부는 실기기에서 확인해야 한다.
+1. 폰의 **Meta AI 앱**에서 글래스를 페어링하고, 앱과 펌웨어를 최신으로 올린다.
+2. Meta AI 앱 **설정 → 앱 정보 → 앱 버전을 5번 탭 → 개발자 모드 켜기**.
+   앱이나 펌웨어를 업데이트하면 풀릴 수 있다.
+3. Glass Coder 를 열어 **근처 기기·마이크·알림** 권한을 허용한다.
+4. **글래스 등록**을 누르고 Meta AI 앱에서 승인한다.
+5. 글래스를 쓴다. 상단에 `글래스 ●` 가 뜨고 HUD 에 "무엇을 할까요?"가 나오면 끝이다.
+
+**안 붙으면** 상단 안내 문구와 그 옆 버튼을 따라간다. 설정 아래쪽 진단 칸에 권한, Meta AI 앱 버전,
+개발자 모드, 펌웨어, 착용 상태, 세션·화면 상태, 마지막 오류가 모두 나온다.
+
+글래스가 아직 없으면 설정의 **모의 글래스로 미리보기**로 같은 HUD 를 폰에서 볼 수 있다.
 
 ---
 
@@ -183,9 +178,9 @@ D:\tools\android-sdk\platform-tools\adb.exe install -r D:\git\stocknews\glass-co
 
 | 조작 | 하는 일 |
 |---|---|
-| **말하기** (앱 버튼 / 글래스 더블탭·핀치) | 한 번 받아쓰고 전송 |
+| **말하기** (앱 버튼 / HUD 버튼) | 한 번 받아쓰고 전송 |
 | **연속 대화** | 읽어주기가 끝나면 마이크가 자동으로 다시 열린다 |
-| **중단** (앱 버튼 / 글래스 좌 스와이프) | 진행 중인 턴을 즉시 죽인다 |
+| **중단** (앱 버튼 / HUD 버튼) | 진행 중인 턴을 즉시 죽인다 |
 
 ### 음성 제어어 (서버로 안 가고 즉시 처리)
 | 말 | 동작 |
@@ -237,18 +232,26 @@ C 만 글래스 웹앱(`/glass`)을 등록할 수 있다 — **안드로이드 �
 - 서버 ↔ claude CLI 전 구간: 명령 → 도구 실행 → 본문 → `<speak>` 한 줄 보고 → 완료/비용
 - 중단 → `--resume` 세션 재개, 한국어 UTF-8, 토큰 401, SSE 재접속
 - 웹 PWA(폰 375×812)와 웹 HUD(600×600) 화면, D-pad 키 조작
-- **안드로이드 APK 빌드 성공** (37.3MB). 병합된 매니페스트에 DAT `APPLICATION_ID`,
-  `foregroundServiceType=microphone|connectedDevice`, Meta AI 앱 `<queries>` 가 들어간 것까지 확인.
+- **APK 빌드 성공** (DAT 1.2.0, 31.1MB). 최종 매니페스트의 앱 ID·Client Token·콜백 주소·권한 확인
+- **자동 테스트 31개 통과** (`build.ps1 -Test`): 연결·끊김·재연결·일시정지·벗고 쓰기, HUD 내용,
+  받아쓰기 종료 조건, 앱 첫 실행, 서비스 권한, 지난 보고를 다시 읽지 않는 것.
+  SDK 의 바깥 경계는 문서대로 흉내 낸 가짜다 — **실제 글래스의 동작을 증명하지는 않는다.**
 
-**안 됨 (물리적으로 불가)**
-- 이 PC 에 연결된 안드로이드 기기가 없어 **앱을 설치해 돌려보지 못했다.** 런타임 동작
-  (STT/TTS/서비스/화면)은 미검증이다.
-- 글래스 실기기 검증 0. DAT 세션·HUD·제스처·글래스 STT 는 전부 코드만 있는 상태다.
-- 글래스 Speech 의 **한국어 지원 여부 미확인** (API 가 언어 설정을 제공하지 않는다).
+**안 됨**
+- **폰과 글래스에서 한 번도 돌려 보지 못했다.** 이 PC 에 연결된 기기가 없고 에뮬레이터도 못 돌린다.
+- 모의 글래스 미리보기도 SDK 가 안드로이드용 네이티브 라이브러리를 써서 폰에서만 확인할 수 있다.
+
+### 실기기에서 먼저 볼 것
+1. HUD 에 **한글이 제대로 나오는가** (SDK 문서에 언급이 없다)
+2. HUD 버튼이 핀치로 눌리는가
+3. **글래스 마이크로 듣는 동안 HUD 가 끊기지 않는가** — 블루투스 통화 모드와 화면이 같이 도는지
+   문서에 없다. 문제가 있으면 설정에서 폰 마이크로 바꾼다.
+4. 폰 화면을 끄고 주머니에 넣은 채로 말하기 → 결과 듣기가 되는가
+5. 벗었다 다시 썼을 때 스스로 붙는가
 
 ## 8. 다음에 할 것
 
-1. 실기기 설치 → 폰 단독 모드부터 확인 (STT/TTS/연속 대화)
-2. 글래스 등록 → HUD 글자 수 상한과 갱신 주기 실측 (공식 미공개)
-3. 글래스 Speech 의 `locale` 값 확인 → 한국어면 글래스 마이크를 기본값으로 승격
+1. 위 다섯 가지를 실기기에서 확인
+2. HUD 글자 수 상한과 갱신 주기 실측 (공식 미공개)
+3. 자체 받아쓰기의 `locale` 확인 (진단 칸에 나온다)
 4. 권한 승인 카드 (SDK `can_use_tool`) — "지울까요?" 를 음성으로 묻고 핀치로 승인
