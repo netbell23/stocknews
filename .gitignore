@@ -25,6 +25,7 @@ venv/
 glass-coder/config.json
 glass-coder/certs/
 glass-coder/logs/
+glass-coder/data/
 
 # glass-coder 안드로이드 앱 (빌드 산출물·로컬 SDK 경로)
 glass-coder/android/.gradle/

@@ -10,17 +10,20 @@
  */
 
 const TOKEN = new URLSearchParams(location.search).get('k') || '';
+// 토큰은 서버가 쿠키로 심어 준다. 주소창과 방문 기록에는 남기지 않는다.
+if (TOKEN) history.replaceState(null, '', location.pathname);
 const api = (p) => p + (TOKEN ? (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(TOKEN) : '');
 
 const $ = (id) => document.getElementById(id);
 const el = {
   feed: $('feed'), interim: $('interim'), state: $('state'), dot: $('dot'),
   project: $('project'), mic: $('mic'), micIcon: $('micIcon'), micLabel: $('micLabel'),
-  hands: $('hands'), tts: $('tts'), stop: $('stop'), warn: $('warn'),
+  hands: $('hands'), tts: $('tts'), stop: $('stop'), fresh: $('fresh'), warn: $('warn'),
   typed: $('typed'), typeForm: $('typeForm'),
 };
 
 let lastId = 0;
+let booted = false;   // 첫 hello 전까지는 지난 대화를 되감는 중이다. 소리도 마이크도 켜지 않는다.
 let busy = false;
 let current = '';
 let handsFree = false;
@@ -217,7 +220,7 @@ async function handleUtterance(text) {
     if (c.re.test(text)) {
       add('note', '제어: ' + esc(text));
       if (c.act === 'cancel') { hushTts(); await control('cancel'); }
-      if (c.act === 'restart') { hushTts(); await control('restart'); el.feed.innerHTML = ''; }
+      if (c.act === 'restart') { hushTts(); if ((await control('restart')).ok) location.reload(); return; }
       if (c.act === 'mute') { ttsOn = false; syncTts(); hushTts(); }
       if (c.act === 'unmute') { ttsOn = true; syncTts(); }
       if (handsFree && !busy) setTimeout(() => startRec(), 300);
@@ -262,7 +265,11 @@ function connect() {
   if (es) es.close();
   es = new EventSource(api('/api/events?since=' + lastId));
   es.onopen = () => setState('연결됨', 'live');
-  es.onerror = () => setState('재연결…', 'dead');
+  es.onerror = () => {
+    setState('재연결…', 'dead');
+    // 네트워크 끊김은 브라우저가 알아서 다시 붙는다. 서버가 거절해 닫힌 것만 여기서 처리한다.
+    if (es.readyState === EventSource.CLOSED) setTimeout(recover, 3000);
+  };
   es.onmessage = (m) => {
     let ev; try { ev = JSON.parse(m.data); } catch (e) { return; }
     if (ev.id) lastId = ev.id;
@@ -270,11 +277,20 @@ function connect() {
   };
 }
 
+async function recover() {
+  try {
+    const r = await fetch(api('/api/state'));
+    if (r.status === 401) { location.replace('./'); return; }   // 토큰이 바뀌었다 → 로그인 화면
+  } catch (e) { /* 서버가 아직 꺼져 있다 */ }
+  connect();
+}
+
 function onEvent(ev) {
   switch (ev.type) {
     case 'hello':
       fillProjects(ev.projects, ev.current);
-      setState('연결됨', 'live');
+      if (!busy) setState('연결됨', 'live');
+      if (!booted) { booted = true; el.feed.scrollTop = el.feed.scrollHeight; }
       break;
     case 'switch':
       current = ev.project;
@@ -294,7 +310,11 @@ function onEvent(ev) {
       appendDelta(ev.text);
       break;
     case 'text':
-      if (streamBox) { streamBox = null; break; }   // delta 로 이미 그렸다
+      if (streamBox) {   // delta 로 이미 그렸다. 끊긴 사이 빠진 조각이 있을 수 있어 완성본으로 바꾼다.
+        streamBox.innerHTML = render(ev.text);
+        streamBox = null;
+        break;
+      }
       add('ai', render(ev.text));
       break;
     case 'tool':
@@ -303,7 +323,7 @@ function onEvent(ev) {
       break;
     case 'speak':
       add('spoken', esc(ev.text));
-      speak(ev.text);
+      if (booted) speak(ev.text);
       break;
     case 'result':
       streamBox = null;
@@ -312,13 +332,13 @@ function onEvent(ev) {
     case 'error':
       streamBox = null;
       add('err', esc(ev.text));
-      speak('오류가 났습니다. 화면을 확인하세요.');
+      if (booted) speak('오류가 났습니다. 화면을 확인하세요.');
       break;
     case 'log':
       add('note', esc(ev.text));
       break;
     case 'cmd':
-      if (ev.action === 'mic') startRec();   // 글래스에서 눌렀다
+      if (booted && ev.action === 'mic') startRec();   // 글래스에서 눌렀다
       break;
   }
 }
@@ -357,6 +377,12 @@ el.hands.addEventListener('click', () => {
 });
 el.tts.addEventListener('click', () => { ttsOn = !ttsOn; syncTts(); if (!ttsOn) hushTts(); });
 el.stop.addEventListener('click', async () => { hushTts(); stopRec({ silent: true }); await control('cancel'); });
+el.fresh.addEventListener('click', async () => {
+  if (!confirm('지금 대화를 지우고 새 세션을 시작할까요?')) return;
+  hushTts(); stopRec({ silent: true });
+  const j = await control('restart');
+  if (j.ok) location.reload();
+});
 el.project.addEventListener('change', () => control('switch', { to: el.project.value }));
 el.typeForm.addEventListener('submit', (e) => {
   e.preventDefault();

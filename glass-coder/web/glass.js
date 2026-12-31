@@ -9,6 +9,7 @@
  */
 
 const TOKEN = new URLSearchParams(location.search).get('k') || '';
+if (TOKEN) history.replaceState(null, '', location.pathname);
 const api = (p) => p + (TOKEN ? (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(TOKEN) : '');
 const $ = (id) => document.getElementById(id);
 

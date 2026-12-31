@@ -23,6 +23,35 @@
 **앱이 기본, PWA 는 폴백**이다. 앱 쪽은 `http://192.168.x.x:8801` 평문으로 붙어도 되므로
 인증서도 터널도 필요 없다.
 
+## 바로 시작하기
+
+**각자 자기 PC 에 서버를 띄우고, 자기 Claude 계정으로 쓴다.** 남의 서버에 붙는 방식이 아니다.
+
+필요한 것: [Claude Code](https://claude.com/claude-code)(윈도우는 npm 이 아닌 기본 설치본, 로그인된 상태), Python 3.10 이상, 안드로이드 12 이상 폰.
+
+1. 받기: 이 저장소에서 `Code → Download ZIP`, 또는
+
+   ```bash
+   git clone https://github.com/netbell23/stocknews.git
+   cd stocknews/glass-coder
+   ```
+
+2. 터미널에서 `claude` 를 한 번 실행해 `/login` 한다.
+3. 서버를 켠다. Claude 가 작업할 폴더는 처음 한 번만 적으면 된다.
+
+   ```bash
+   python server.py --project C:/work/my-app
+   ```
+
+   무작위 접속 토큰이 `config.json` 에 만들어지고, 폰에서 열 주소가 화면에 나온다.
+4. 폰을 같은 와이파이에 붙이고 `http://<PC IP>:8801/app` 에서 앱을 받거나, `http://<PC IP>:8801/` 을 웹으로 연다.
+   앱만 먼저 받으려면 [릴리스 페이지](https://github.com/netbell23/stocknews/releases/tag/glass-coder-v2.0).
+
+> **토큰을 남에게 주지 말 것.** 토큰을 아는 사람은 그 PC 의 폴더를 Claude 로 고칠 수 있다.
+> 포트를 인터넷에 열지 말고 집·사무실 와이파이 안에서만 쓴다.
+
+글래스는 없어도 된다. 레이반 디스플레이까지 쓰려면 아래 준비물과 3장 ④를 본다.
+
 ---
 
 ## 1. 메타 SDK 현황 (2026-12-25 확인, DAT **1.2.0**)
@@ -91,10 +120,11 @@
 | 명령 전송 | `POST /api/say` |
 | 실시간 결과 | SSE `/api/events` — 도구 호출·부분 응답·완료가 흐른다 |
 | 전송 실패 안내 | PC 에 못 보내면 화면과 **소리로** 알린다 |
-| 재접속 복구 | 이벤트 id + 링버퍼 400개. 끊기면 `since` 로 놓친 것만 받는다 |
+| 재접속 복구 | 이벤트 id + 최근 기록 400개. 끊기면 `since` 로 놓친 것만 받는다 |
+| **세션 유지** | 세션 ID와 대화 기록을 `data/` 에 저장한다. 새로고침하거나 서버를 껐다 켜도 이어진다 |
 | 백그라운드 유지 | 포그라운드 서비스(`microphone|connectedDevice`) |
 | 멀티 프로젝트 | 디렉터리별 독립 세션, 드롭다운으로 전환 |
-| 인증 | 공유 토큰(`?k=`) — 없으면 401 |
+| 인증 | 공유 토큰. 웹은 로그인 화면에서 한 번 넣으면 쿠키로 1년 유지(열 때마다 연장), 앱은 `?k=` |
 | 감사 로그 | `logs/YYYY-MM-DD.jsonl` 에 모든 발화·턴·비용 |
 
 ### 글래스 HUD
@@ -124,10 +154,11 @@
 
 ### ② 서버
 
-`config.json` 의 `projects` 만 손보면 된다. 토큰은 이미 들어 있다.
+처음에는 작업할 폴더를 준다. 토큰은 자동으로 만들어진다. 폴더를 더하려면 `-Project` 로 다시 켜거나
+`config.json` 의 `projects` 에 적는다.
 
 ```bash
-powershell -ExecutionPolicy Bypass -File D:\git\stocknews\glass-coder\tools\start.ps1
+powershell -ExecutionPolicy Bypass -File tools\start.ps1 -Project C:\work\my-app
 ```
 
 > Claude Code 데스크톱 앱 안의 터미널에서 띄우지 말 것. 앱이 심는 `CLAUDE_CODE_*` 가
@@ -141,18 +172,19 @@ New-NetFirewallRule -DisplayName "Glass Coder" -Direction Inbound -Protocol TCP 
 
 ### ③ 안드로이드 앱
 
-빌드(이 PC 기준, 툴체인은 `D:\tools\`):
+빌드(고칠 때만. `build.ps1` 의 툴체인 경로 `D:\tools\` 는 자기 환경에 맞게 바꾼다):
 
 ```bash
-powershell -ExecutionPolicy Bypass -File D:\git\stocknews\glass-coder\android\tools\build.ps1
+powershell -ExecutionPolicy Bypass -File android\tools\build.ps1
 ```
 
 산출물: `android/app/build/outputs/apk/debug/app-debug.apk` (약 31MB). 테스트는 `build.ps1 -Test`.
 
-설치:
+설치는 폰 브라우저에서 `http://<PC IP>:8801/app` 을 열어 받는 것이 가장 쉽다(서버가 켜져 있고 같은
+와이파이일 때, 로그인 불필요). USB 로 넣으려면:
 
 ```bash
-D:\tools\android-sdk\platform-tools\adb.exe install -r D:\git\stocknews\glass-coder\android\app\build\outputs\apk\debug\app-debug.apk
+adb install -r android\app\build\outputs\apk\debug\app-debug.apk
 ```
 
 앱을 열고 **설정** 에서 서버 주소(`http://<PC IP>:8801`)와 토큰을 넣고 **저장하고 연결**.
@@ -197,7 +229,10 @@ D:\tools\android-sdk\platform-tools\adb.exe install -r D:\git\stocknews\glass-co
 
 ## 5. 웹 PWA (폴백)
 
-앱을 못 쓰는 상황(아이폰, 설치 불가)에서는 `http://<IP>:8801/?k=<토큰>` 을 연다.
+앱을 못 쓰는 상황(아이폰, 설치 불가)에서는 `http://<IP>:8801/` 을 열고 토큰을 한 번 넣는다.
+
+대화는 브라우저가 아니라 PC 에 저장되므로 다른 기기에서 열어도 같은 대화가 보인다. 처음부터 다시
+하려면 상단의 **새 세션**(또는 "새 세션"이라고 말하기). 그 프로젝트의 화면 기록도 함께 지워진다.
 단, **Web Speech 는 보안 컨텍스트에서만 열린다.**
 
 | | 방식 | 폰 음성 | 글래스 | 설치 |
@@ -220,7 +255,7 @@ C 만 글래스 웹앱(`/glass`)을 등록할 수 있다 — **안드로이드 �
   - `plan` — 계획만. 설계 대화용.
 - `disallowed_tools` 로 도구를 막을 수 있다. 예: `["WebFetch", "Bash(git push:*)"]`
 - 프로젝트는 `config.json` 에 적힌 디렉터리만. 음성으로 임의 경로를 열 수 없다.
-- 토큰 없는 요청은 401. `config.json`·`certs/`·`logs/`·`android/local.properties` 는 gitignore.
+- 토큰 없는 요청은 401. `config.json`·`certs/`·`logs/`·`data/`·`android/local.properties` 는 gitignore.
 - 앱은 평문 HTTP 를 허용한다(`usesCleartextTraffic`). **LAN 안에서만 쓰고, 공유기 바깥으로
   포트를 열지 마라.** 밖에서 쓰려면 터널 + 토큰 교체.
 
@@ -231,6 +266,8 @@ C 만 글래스 웹앱(`/glass`)을 등록할 수 있다 — **안드로이드 �
 **검증됨 (이 PC 에서 실제로 돌림)**
 - 서버 ↔ claude CLI 전 구간: 명령 → 도구 실행 → 본문 → `<speak>` 한 줄 보고 → 완료/비용
 - 중단 → `--resume` 세션 재개, 한국어 UTF-8, 토큰 401, SSE 재접속
+- 세션 유지(2026-12-31): 서버 재시작 뒤 기록과 맥락 복원, 새로고침, 새 세션. 모의 CLI 로 확인했다.
+  사라진 세션을 새 세션으로 바꾸는 것만 실제 CLI 로 확인
 - 웹 PWA(폰 375×812)와 웹 HUD(600×600) 화면, D-pad 키 조작
 - **APK 빌드 성공** (DAT 1.2.0, 31.1MB). 최종 매니페스트의 앱 ID·Client Token·콜백 주소·권한 확인
 - **자동 테스트 31개 통과** (`build.ps1 -Test`): 연결·끊김·재연결·일시정지·벗고 쓰기, HUD 내용,

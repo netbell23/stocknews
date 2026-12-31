@@ -6,7 +6,10 @@
 #
 # 사전 1회: claude   를 그냥 실행해서 /login 으로 로그인해 두세요.
 #
-# 사용: powershell -ExecutionPolicy Bypass -File tools\start.ps1
+# 처음: powershell -ExecutionPolicy Bypass -File tools\start.ps1 -Project C:\work\my-app
+# 그 뒤: powershell -ExecutionPolicy Bypass -File tools\start.ps1
+
+param([string]$Project)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,7 +28,7 @@ if (-not $py) {
   $fallback = "$env:LOCALAPPDATA\Python\pythoncore-3.14-64\python.exe"
   if (Test-Path $fallback) { $py = $fallback }
 }
-if (-not $py) { throw 'python.exe 를 찾지 못했습니다.' }
+if (-not $py) { throw 'python 을 찾지 못했습니다. https://www.python.org 에서 3.10 이상을 설치하세요.' }
 
 # claude CLI 로그인 상태를 미리 확인해 준다.
 $claude = (Get-Command claude -ErrorAction SilentlyContinue).Source
@@ -35,9 +38,12 @@ Write-Host "python : $py"
 Write-Host "claude : $claude"
 Write-Host ""
 
+$extra = @()
+if ($Project) { $extra = @('--project', (Resolve-Path $Project).Path) }
+
 Push-Location $root
 try {
-  & $py 'server.py' 'config.json'
+  & $py 'server.py' 'config.json' @extra
 } finally {
   Pop-Location
 }

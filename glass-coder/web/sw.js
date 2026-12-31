@@ -1,5 +1,5 @@
 /* 셸만 캐시한다. /api/* 는 절대 캐시하지 않는다(SSE·명령이 죽는다). */
-const CACHE = 'glass-coder-v1';
+const CACHE = 'glass-coder-v2';
 const SHELL = ['./', './index.html', './style.css', './app.js', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

@@ -8,10 +8,9 @@
   "permission_mode": "acceptEdits",
   "disallowed_tools": [],
   "stream_partial": true,
-  "default_project": "stocknews",
+  "default_project": "my-app",
   "projects": {
-    "stocknews": "D:/git/stocknews",
-    "portal": "D:/git/stocknews/app-portal",
-    "hasukgo": "D:/git/stocknews/hasukgo"
+    "my-app": "C:/work/my-app",
+    "blog": "C:/work/blog"
   }
 }
