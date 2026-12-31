@@ -45,7 +45,7 @@
 
    무작위 접속 토큰이 `config.json` 에 만들어지고, 폰에서 열 주소가 화면에 나온다.
 4. 폰을 같은 와이파이에 붙이고 `http://<PC IP>:8801/app` 에서 앱을 받거나, `http://<PC IP>:8801/` 을 웹으로 연다.
-   앱만 먼저 받으려면 [릴리스 페이지](https://github.com/netbell23/stocknews/releases/tag/glass-coder-v2.0).
+   앱만 먼저 받으려면 [설치 페이지](https://netbell23.github.io/stocknews/glass-coder/).
 
 > **토큰을 남에게 주지 말 것.** 토큰을 아는 사람은 그 PC 의 폴더를 Claude 로 고칠 수 있다.
 > 포트를 인터넷에 열지 말고 집·사무실 와이파이 안에서만 쓴다.
@@ -175,10 +175,10 @@ New-NetFirewallRule -DisplayName "Glass Coder" -Direction Inbound -Protocol TCP 
 빌드(고칠 때만. `build.ps1` 의 툴체인 경로 `D:\tools\` 는 자기 환경에 맞게 바꾼다):
 
 ```bash
-powershell -ExecutionPolicy Bypass -File android\tools\build.ps1
+powershell -ExecutionPolicy Bypass -File android\tools\build.ps1 -Release
 ```
 
-산출물: `android/app/build/outputs/apk/debug/app-debug.apk` (약 31MB). 테스트는 `build.ps1 -Test`.
+산출물: `android/app/build/outputs/apk/release/app-release.apk` (서버의 `/app` 이 이 파일을 준다. `-Release` 를 빼면 모의 글래스가 든 디버그 빌드). 테스트는 `build.ps1 -Test`.
 
 설치는 폰 브라우저에서 `http://<PC IP>:8801/app` 을 열어 받는 것이 가장 쉽다(서버가 켜져 있고 같은
 와이파이일 때, 로그인 불필요). USB 로 넣으려면:

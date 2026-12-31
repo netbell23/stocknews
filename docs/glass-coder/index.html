@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d12">
+<meta property="og:title" content="Glass Coder 앱 설치">
+<meta property="og:description" content="말로 Claude Code에 작업을 시키는 안드로이드 앱">
+<title>Glass Coder 앱 설치</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0d12; color: #e8ecf4; word-break: keep-all;
+         font: 16px/1.65 -apple-system, "Segoe UI", "Noto Sans KR", system-ui, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 36px 20px 56px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 34px 0 10px; }
+  p { margin: 0 0 14px; }
+  .dim { color: #9aa4b8; }
+  .btn { display: block; width: 100%; padding: 16px; border: 0; border-radius: 12px; background: #3f6fe0; color: #fff;
+         font: inherit; font-size: 18px; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+  .btn:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #a9c1ff; outline-offset: 2px; }
+  .meta { font-size: 14px; text-align: center; margin: 10px 0 0; }
+  .note { background: #2a2210; color: #ffdf9a; border-radius: 12px; padding: 14px 16px; margin: 18px 0; }
+  .note p:last-child { margin: 0; }
+  ol { margin: 0; padding-left: 22px; }
+  li { margin-bottom: 10px; }
+  details { background: #141821; border-radius: 12px; margin-bottom: 10px; }
+  summary { padding: 14px 16px; cursor: pointer; font-weight: 600; }
+  details > div { padding: 0 16px 14px; }
+  a { color: #8fb0ff; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Glass Coder</h1>
+  <p class="dim">말로 Claude Code에 작업을 시키고 결과를 듣는 안드로이드 앱</p>
+
+  <div id="kakao" class="note" hidden>
+    <p>카카오톡 안에서는 앱 파일이 받아지지 않을 수 있습니다. 아래 버튼으로 크롬에서 여세요.</p>
+    <p>열리지 않으면 화면의 ⋮ 메뉴에서 <b>다른 브라우저로 열기</b>를 누르세요.</p>
+  </div>
+  <div id="ios" class="note" hidden><p>안드로이드 전용 앱이라 아이폰에는 설치할 수 없습니다.</p></div>
+  <div id="pc" class="note" hidden><p>안드로이드 폰에서 이 페이지를 열어 설치하세요.</p></div>
+
+  <a id="open" class="btn" href="#" hidden>크롬에서 열기</a>
+  <a id="get" class="btn" href="https://github.com/netbell23/stocknews/releases/download/glass-coder-v2.0.1/glass-coder.apk">앱 받기</a>
+  <p class="meta dim">버전 2.0.1 시험판 · 약 27MB · 안드로이드 12 이상</p>
+
+  <h2>설치 순서</h2>
+  <ol>
+    <li><b>앱 받기</b>를 누릅니다. 유해할 수 있는 파일이라고 물으면 <b>다운로드</b>를 고릅니다.</li>
+    <li>다운로드가 끝나면 알림이나 <b>내 파일 → 다운로드</b>에서 <b>glass-coder.apk</b>를 엽니다.</li>
+    <li>"출처를 알 수 없는 앱"이라고 나오면 <b>설정</b>을 누르고 <b>이 출처 허용</b>을 켠 뒤 뒤로 갑니다.</li>
+    <li><b>설치</b>를 누릅니다.</li>
+  </ol>
+
+  <h2>설치가 안 될 때</h2>
+  <details>
+    <summary>갤럭시: "보안 위험 자동 차단" 때문에 막혀요</summary>
+    <div>
+      <p>스토어 밖에서 받은 앱을 막는 기능이고, 최신 갤럭시에는 처음부터 켜져 있습니다.</p>
+      <p><b>설정 → 보안 및 개인정보 보호 → 보안 위험 자동 차단</b>을 잠시 끄고 설치하세요. 끈 동안은 다른 위험한 앱도 막지 못하므로 <b>설치 후 꼭 다시 켜세요.</b></p>
+    </div>
+  </details>
+  <details>
+    <summary>Play 프로텍트가 경고해요</summary>
+    <div><p>Play 스토어에 등록되지 않은 앱이라 나올 수 있는 경고입니다. 이 링크를 보낸 사람을 알고 믿을 때만 계속하세요.</p></div>
+  </details>
+  <details>
+    <summary>"앱이 설치되지 않음"이라고 나와요</summary>
+    <div><p>안드로이드 12 이상인지, 저장 공간이 충분한지 확인하세요. 파일이 덜 받아졌을 수도 있으니 지우고 다시 받아 보세요.</p></div>
+  </details>
+
+  <h2>설치한 다음</h2>
+  <p>앱만으로는 동작하지 않습니다. 각자 자기 PC에 서버를 켜고, 자기 Claude 계정으로 연결해야 합니다.</p>
+  <p><a href="https://github.com/netbell23/stocknews/tree/main/glass-coder#바로-시작하기">PC 서버 켜는 방법 보기</a></p>
+</main>
+<script>
+  var ua = navigator.userAgent, $ = function (id) { return document.getElementById(id); };
+  var android = /Android/i.test(ua), kakao = /KAKAOTALK/i.test(ua);
+  var here = location.href.split('#')[0];
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    $('ios').hidden = false; $('get').hidden = true;
+  } else if (!android) {
+    $('pc').hidden = false;
+  } else if (kakao) {
+    $('kakao').hidden = false; $('open').hidden = false; $('get').hidden = true;
+    $('open').href = 'intent://' + here.replace(/^https?:\/\//, '') +
+      '#Intent;scheme=https;package=com.android.chrome;end';
+    // 카카오톡이 지원하면 기본 브라우저로 바로 넘어간다. 안 되면 위 버튼과 안내가 남는다.
+    location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(here);
+  }
+</script>
+</body>
+</html>

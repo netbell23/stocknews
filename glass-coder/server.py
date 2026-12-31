@@ -37,8 +37,8 @@ WEB = ROOT / "web"
 LOGS = ROOT / "logs"
 CERTS = ROOT / "certs"
 DATA = ROOT / "data"  # 세션 ID·대화 기록. 서버를 껐다 켜도 대화가 이어지게 한다.
-APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
-APK_URL = "https://github.com/netbell23/stocknews/releases/download/glass-coder-v2.0/glass-coder.apk"
+APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+APK_URL = "https://github.com/netbell23/stocknews/releases/download/glass-coder-v2.0.1/glass-coder.apk"
 WEAK_TOKENS = {"", "change-me", "여기에-랜덤-문자열-아무거나"}
 COOKIE_AGE = 60 * 60 * 24 * 365  # 페이지를 열 때마다 다시 1년으로 늘어난다
 

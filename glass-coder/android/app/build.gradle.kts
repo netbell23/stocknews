@@ -22,8 +22,8 @@ android {
         applicationId = "com.storytaco.glasscoder"
         minSdk = 31
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.0.1"
 
         // DAT 앱 ID 는 매니페스트 meta-data 로 들어간다.
         // BuildConfig 를 켜면 이 PC 에서 빌드가 죽으므로(아래 참고) resValue 로 넣는다.
@@ -51,7 +51,12 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            // 링크로 나눠 주는 APK. 디버그 빌드와 달리 debuggable 이 꺼지고 모의 기기가 빠진다.
+            // 서명은 2.0 과 같은 키를 쓴다. 키가 바뀌면 이미 설치한 폰에서 업데이트가 안 된다.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     testOptions {
